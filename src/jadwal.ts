@@ -1,6 +1,7 @@
 import { completeJson } from "./ai.ts";
 import { google, googleSiap } from "./google.ts";
 import { daftarKonfirmasi, tunggu } from "./konfirmasi.ts";
+import { mintaTambah } from "./niat-jadwal.ts";
 import { awalHari, geserHari, hariKe, jamWIB, labelTanggal, tanggalWIB } from "./waktu.ts";
 
 const API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
@@ -66,8 +67,6 @@ function rentangDari(teks: string): { dari: string; sampai: string; judul: strin
 }
 
 const TANYA_JADWAL = /\b(jadwal|agenda|acara|ada apa|kegiatan apa|deadline)\b/i;
-const TAMBAH =
-  /^(jadwalkan\b|(tambah|tambahkan|buat|bikin|catat)\s+(jadwal|acara|rapat|deadline|event|janji|kelas|meeting|agenda)\b)|\bke kalender\b/i;
 
 export async function bacaJadwal(teks: string, paksa = false): Promise<string | undefined> {
   if (!paksa && !TANYA_JADWAL.test(teks)) return undefined;
@@ -114,7 +113,7 @@ function teksUsulan(u: Usulan): string {
 }
 
 export async function tambahJadwal(teks: string): Promise<string | undefined> {
-  if (!TAMBAH.test(teks)) return undefined;
+  if (!mintaTambah(teks)) return undefined;
   if (!googleSiap()) return BELUM_SIAP;
   const hariIni = tanggalWIB();
   const data = await completeJson(

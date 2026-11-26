@@ -110,7 +110,7 @@ Login Google (sekali, di laptop):
 
 Pemakaian:
 - Baca: "besok ada apa?", "jadwal minggu ini", "jadwal minggu depan", "lusa ada acara?", atau `/jadwal [hari ini|besok|lusa|minggu ini|minggu depan]`.
-- Tulis: "tambah rapat Kamis jam 10", "jadwalkan ngopi sama Budi besok jam 4", "tambah deadline laporan Jumat". AI (key `bot-jadwal`) mengurai jadi acara, bot menampilkan ringkasannya, dan baru menulis ke kalender setelah dibalas "ya" (berlaku 30 menit). Tanpa jam selesai, acara dibuat 1 jam.
+- Tulis: "tambah rapat Kamis jam 10", "jadwalkan ngopi sama Budi besok jam 4", "tambah deadline laporan Jumat". Kalimat biasa yang menyebut hari dan jenis acara juga dikenali, misalnya "besok aku ada janjian ketemu dosen" (kecuali pertanyaan; aturannya di `src/niat-jadwal.ts`). AI (key `bot-jadwal`) mengurai jadi acara, bot menampilkan ringkasannya, dan baru menulis ke kalender setelah dibalas "ya" (berlaku 30 menit). Tanpa jam selesai, acara dibuat 1 jam.
 - Deadline = acara seharian yang judulnya diawali "Deadline". Permintaan tentang deadline otomatis dibuat seharian.
 
 Brief pagi dikirim sekali sehari mulai 06.00 WIB (kalau bot baru menyala setelah jam 6, brief hari itu langsung dikirim): jadwal hari ini, deadline 7 hari ke depan, slot kosong hari ini (07.00–22.00, minimal 30 menit), dan 3 temuan teratas Radar. `/brief` menampilkannya kapan saja.
