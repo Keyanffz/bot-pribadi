@@ -1,0 +1,118 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import { DisconnectReason, downloadMediaMessage, jidNormalizedUser, type WAMessage, type WASocket } from "baileys";
+import { getKv, setKv } from "./db.ts";
+import { kirimPemilik } from "./kirim.ts";
+import { lapor } from "./status.ts";
+import { bukaSoket, jidNomor } from "./wa-soket.ts";
+
+type Penangan = (pesan: { teks: string; foto?: Uint8Array }) => Promise<string>;
+
+const JEDA_MIN_MS = 1500;
+const JEDA_ACAK_MS = 1500;
+const MAKS_TEKS = 3500;
+
+let sock: WASocket | undefined;
+let tersambung = false;
+let sudahDiberitahu = false;
+let tunda = 5_000;
+let antrean: Promise<void> = Promise.resolve();
+
+export function pemilik(msg: WAMessage): boolean {
+  const nomor = jidNomor(process.env.WA_NOMOR_PEMILIK ?? "");
+  const k = msg.key;
+  const kandidat = [k.remoteJid, k.remoteJidAlt].filter((j): j is string => Boolean(j)).map(jidNormalizedUser);
+  const lidTersimpan = getKv("wa_lid_pemilik");
+  if (kandidat.includes(nomor)) {
+    const lid = kandidat.find((j) => j.endsWith("@lid"));
+    if (lid && lid !== lidTersimpan) setKv("wa_lid_pemilik", lid);
+    return true;
+  }
+  return Boolean(lidTersimpan && kandidat.includes(lidTersimpan));
+}
+
+function kirim(jid: string, teks: string): Promise<void> {
+  antrean = antrean.then(async () => {
+    for (let i = 0; i < teks.length; i += MAKS_TEKS) {
+      await sleep(JEDA_MIN_MS + Math.random() * JEDA_ACAK_MS);
+      await sock?.sendMessage(jid, { text: teks.slice(i, i + MAKS_TEKS) });
+    }
+  });
+  return antrean.catch((err: unknown) => console.error("wa kirim:", err));
+}
+
+async function terima(msg: WAMessage, penangan: Penangan): Promise<void> {
+  if (msg.key.fromMe || !msg.message || !msg.key.remoteJid || !pemilik(msg)) return;
+  const m = msg.message;
+  const teks = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? "";
+  const foto = m.imageMessage ? new Uint8Array(await downloadMediaMessage(msg, "buffer", {})) : undefined;
+  if (!teks && !foto) return;
+  lapor("whatsapp", "kerja", "memproses pesan");
+  const balasan = await penangan({ teks, foto });
+  await kirim(msg.key.remoteJid, balasan);
+  lapor("whatsapp", "nganggur", "tersambung");
+}
+
+async function beritahu(teks: string): Promise<void> {
+  await kirimPemilik(teks).catch((err: unknown) => console.error("wa beritahu:", err));
+}
+
+async function sambung(penangan: Penangan): Promise<void> {
+  const hasil = await bukaSoket();
+  sock = hasil.sock;
+  if (!hasil.terdaftar) {
+    lapor("whatsapp", "error", "belum dipasangkan");
+    await beritahu("WhatsApp belum dipasangkan. Jalankan wa-pair di VPS (lihat README).");
+    sock.end(undefined);
+    return;
+  }
+
+  sock.ev.on("messages.upsert", ({ messages, type }) => {
+    if (type !== "notify") return;
+    for (const msg of messages) {
+      terima(msg, penangan).catch((err: unknown) => {
+        console.error("wa terima:", err);
+        lapor("whatsapp", "error", "gagal memproses pesan");
+      });
+    }
+  });
+
+  sock.ev.on("connection.update", ({ connection, lastDisconnect }) => {
+    if (connection === "open") {
+      tersambung = true;
+      tunda = 5_000;
+      lapor("whatsapp", "nganggur", "tersambung");
+      if (sudahDiberitahu) void beritahu("WhatsApp tersambung lagi.");
+      sudahDiberitahu = false;
+      return;
+    }
+    if (connection !== "close") return;
+    tersambung = false;
+    const kode = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
+    if (kode === DisconnectReason.loggedOut) {
+      lapor("whatsapp", "error", "logout");
+      void beritahu("WhatsApp logout (perangkat dilepas atau nomor diblokir). Pasangkan ulang dengan wa-pair, lihat README.");
+      return;
+    }
+    lapor("whatsapp", "error", `putus (${kode ?? "?"})`);
+    if (!sudahDiberitahu && kode !== DisconnectReason.restartRequired) {
+      sudahDiberitahu = true;
+      void beritahu(`WhatsApp putus (${kode ?? "tanpa kode"}). Bot mencoba menyambung ulang.`);
+    }
+    setTimeout(() => void sambung(penangan).catch((err: unknown) => console.error("wa sambung:", err)), tunda);
+    tunda = Math.min(tunda * 2, 5 * 60_000);
+  });
+}
+
+export function mulaiWhatsApp(penangan: Penangan): void {
+  if (!process.env.WA_NOMOR_PEMILIK) {
+    lapor("whatsapp", "error", "WA_NOMOR_PEMILIK kosong");
+    return;
+  }
+  sambung(penangan).catch((err: unknown) => {
+    console.error("wa:", err);
+    lapor("whatsapp", "error", "gagal tersambung");
+  });
+  setInterval(() => {
+    if (tersambung) lapor("whatsapp", "nganggur", "tersambung");
+  }, 60_000);
+}

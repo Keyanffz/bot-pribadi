@@ -1,0 +1,17 @@
+{
+  "openrouter": true,
+  "hackerNews": {
+    "kueri": ["free AI model", "free tier LLM", "AI subscription discount", "Gemini free", "Claude", "OpenRouter", "Copilot free"],
+    "minPoin": 15
+  },
+  "reddit": ["LocalLLaMA", "ClaudeAI", "OpenAI", "Bard", "ChatGPTPro"],
+  "rss": [
+    { "nama": "Google AI", "url": "https://blog.google/technology/ai/rss/" },
+    { "nama": "Google Developers", "url": "https://developers.googleblog.com/feeds/posts/default" },
+    { "nama": "OpenAI", "url": "https://openai.com/news/rss.xml" },
+    { "nama": "Hugging Face", "url": "https://huggingface.co/blog/feed.xml" },
+    { "nama": "GitHub Changelog", "url": "https://github.blog/changelog/feed/" }
+  ],
+  "jedaMs": 1500,
+  "maksItemPerPutaran": 60
+}

@@ -1,0 +1,12 @@
+{
+  "SessionStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "nohup \"$HOME/.nvm/versions/node/v24.11.1/bin/node\" \"$HOME/Documents/Udinus/Semester 5/bot-pribadi/scripts/jejak-kerja.ts\" </dev/null >/dev/null 2>&1 &"
+        }
+      ]
+    }
+  ]
+}
