@@ -9,18 +9,32 @@ import { putaranRadar, teratasRadar } from "./radar.ts";
 import { sambil, teksStatus } from "./status.ts";
 import { teksToken } from "./token.ts";
 
-const HELP = `Catat uang: "bensin 20rb", "orderan 45rb", "makan 15k".
-Jadwal: "besok ada apa?", "jadwal minggu ini", "tambah rapat Kamis jam 10".
-Logbook: "tadi ngajar Dev 3 materi routing", kirim foto sebagai bukti.
-/rekap [minggu|bulan] - ringkasan keuangan (bawaan: minggu)
-/batal - hapus catatan keuangan terakhir
-/jadwal [hari ini|besok|minggu ini|minggu depan]
-/brief - brief hari ini
-/logbook - catatan logbook hari ini dan perintahnya
-/radar - 10 temuan teratas 24 jam; /radar cek - cari sekarang
-/status - keadaan tiap modul
-/token - pemakaian token hari ini dan 7 hari
-Pesan lain dijawab AI.`;
+const HELP = `Halo! Ketik biasa saja, aku yang memilah.
+
+💰 Keuangan
+• "bensin 20rb", "orderan 45rb", "makan 15k"
+• /rekap — minggu ini (/rekap bulan untuk sebulan)
+• /batal — hapus catatan terakhir
+
+📅 Jadwal
+• "besok ada apa?", "tambah rapat Kamis jam 10"
+• /jadwal — hari ini (bisa: besok, minggu ini, minggu depan)
+• /brief — ringkasan hari ini
+
+📝 Logbook
+• "tadi ngajar Dev 3 materi routing"
+• kirim foto sebagai bukti
+• /logbook — catatan hari ini
+
+📡 Radar
+• /radar — 10 temuan teratas 24 jam
+• /radar cek — cari sekarang
+
+⚙️ Bot
+• /status — keadaan tiap modul
+• /token — pemakaian token
+
+Pesan lain dijawab AI. /bantuan untuk lihat ini lagi.`;
 
 async function jawab(input: string): Promise<string> {
   const [perintah = "", ...sisa] = input.split(/\s+/);
