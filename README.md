@@ -1,6 +1,6 @@
 # bot-pribadi
 
-Bot pribadi di Telegram (dan WhatsApp sebagai saluran kedua). Semua panggilan AI lewat 9router di `127.0.0.1:20128`, dengan Gemini API (AI Studio, tier gratis) sebagai satu-satunya provider.
+Bot pribadi di Telegram (dan WhatsApp sebagai saluran kedua). Semua panggilan AI lewat 9router di `127.0.0.1:20128`. Model yang dipakai adalah combo `gpt` di 9router (model GPT lewat provider Codex), diatur lewat `AI_MODEL` dan `AI_MODEL_RADAR`.
 
 Node 24, TypeScript dijalankan langsung oleh Node (type stripping, tanpa build), SQLite bawaan Node (`node:sqlite`). Satu-satunya dependency runtime adalah `baileys` (WhatsApp), dan hanya dimuat kalau `WA_AKTIF=1`.
 
@@ -12,7 +12,7 @@ Node 24, TypeScript dijalankan langsung oleh Node (type stripping, tanpa build),
 | `src/core.ts` | logika inti, tidak tahu saluran apa yang dipakai (`handlePesan`) |
 | `src/telegram.ts` | saluran Telegram (long polling, hanya chat ID pemilik, teks dan foto) |
 | `src/whatsapp.ts`, `src/wa-soket.ts` | saluran WhatsApp (Baileys), hanya nomor pemilik |
-| `src/chat.ts` | modul chat AI, riwayat 20 pesan terakhir |
+| `src/chat.ts` | modul chat AI, riwayat 20 pesan terakhir (semua pesan dan balasan bot, bercap waktu), bisa melihat jadwal 14 hari ke depan dan catatan logbook hari ini |
 | `src/parse-uang.ts`, `src/keuangan.ts` | catatan keuangan, `/rekap`, `/batal` |
 | `src/google.ts`, `src/jadwal.ts`, `src/slot.ts` | Google Calendar, slot kosong |
 | `src/brief.ts` | brief pagi 06.00 WIB |
@@ -30,9 +30,9 @@ Node 24, TypeScript dijalankan langsung oleh Node (type stripping, tanpa build),
 
 ## Menyiapkan 9router
 
-1. Pasang versi yang dipin: `npm i -g 9router@0.5.119`.
+1. Pasang versi yang dipin: `npm i -g 9router@0.5.123`.
 2. Jalankan `9router --host 127.0.0.1 --no-browser`, buka dashboard di `http://127.0.0.1:20128/dashboard`.
-3. Providers: sambungkan **Gemini** saja dengan API key AI Studio. Provider lain, MITM, dan multi-akun jangan diaktifkan.
+3. Providers: sambungkan **Codex** (login akun ChatGPT), lalu di Combos buat combo `gpt` berisi model GPT yang mau dipakai (misalnya `cx/gpt-6.1-terra`, `cx/gpt-6.2-sol`). Bot hanya memakai combo ini; MITM dan tunnel jangan diaktifkan.
 4. API Keys: satu key per modul, isi ke `AI_KEY_<MODUL>`: `bot-chat`, `bot-keuangan`, `bot-jadwal`, `bot-logbook`, `bot-radar`. Modul `brief` tidak memanggil AI.
 
 ## Menjalankan
@@ -53,7 +53,7 @@ Cek tipe: `npm run check`. Test: `npm test`.
 
 Pesan dari chat selain milik pemilik, atau dari grup, diabaikan tanpa balasan.
 
-Urutan pesan teks di `core.ts`: perintah `/...`, jawaban konfirmasi (ya/oke/tidak), koreksi draft logbook, tambah jadwal, catatan uang, catatan logbook, baca jadwal, lalu chat AI.
+Urutan pesan teks di `core.ts`: perintah `/...`, jawaban konfirmasi (ya/oke/tidak), koreksi draft logbook, perintah bebas ("rekap dong", "batal yg tadi"), tambah jadwal, catatan uang, catatan logbook, baca jadwal, lalu chat AI. Kalau sampai ke chat AI tapi kalimatnya sebenarnya minta fitur bot ("kasih ringkasan hari ini dong", "bot aman semua ga?", "senin ketemuan pak budi jam 10, catet ya"), AI membalas `PERINTAH: ...` dan bot langsung menjalankannya. Yang boleh hanya perintah baca (`/rekap`, `/jadwal`, `/brief`, `/logbook`, `/radar`, `/status`, `/token`) dan `tambah jadwal` (tetap lewat konfirmasi); menghapus data (`/batal`, `/logbook batal`) tidak bisa lewat jalur ini.
 
 ## Keuangan
 
@@ -61,9 +61,10 @@ Urutan pesan teks di `core.ts`: perintah `/...`, jawaban konfirmasi (ya/oke/tida
 - Pesan dengan tanda tanya atau lebih dari 8 kata tidak dicatat parser.
 - Kalimat yang memuat kata uang (`ribu`, `rb`, `jt`, `rp`, `goceng`, ...) tapi tidak terbaca parser dikirim ke AI (key `bot-keuangan`). Kalau AI menilai bukan catatan, pesan dijawab chat biasa. Catatan hasil AI disimpan dengan `sumber = 'ai'`.
 - Jenis ditentukan dari kata kunci pemasukan (`orderan`, `tip`, `gaji`, `dapat`, ...). Selain itu dianggap pengeluaran. Daftar kategori ada di `src/parse-uang.ts`.
-- `/rekap` atau `/rekap minggu`: sejak Senin minggu ini (WIB). `/rekap bulan`: sejak tanggal 1.
+- `/rekap` atau `/rekap minggu`: sejak Senin minggu ini (WIB). `/rekap bulan`: sejak tanggal 1. Kalimat seperti "rekap dong" atau "brp pengeluaran minggu ini" sama dengan `/rekap`.
 - Pendapatan bersih ngojol = pemasukan kategori `ojol` dikurangi pengeluaran `bensin` dan `motor`.
-- `/batal` menghapus catatan keuangan paling akhir. Bisa diulang.
+- `/batal` menghapus catatan keuangan paling akhir. Bisa diulang. "batal yg tadi" atau "hapus catatan terakhir" menghapus catatan uang atau logbook hari ini, mana yang paling baru.
+- Pesan berisi dua nominal ("makan 15rb sama es teh 5rb") tidak dicatat; bot minta dikirim terpisah.
 - Satu pesan hanya untuk satu transaksi. `bensin 20rb makan 15k` tidak dicatat.
 
 ## Status bot
@@ -83,18 +84,14 @@ Siapa yang melapor:
 
 ## Token
 
-9router tidak punya API pemakaian yang bisa dipakai tanpa login dashboard (`/api/usage/*` butuh cookie `auth_token`). Karena itu bot membaca tabel `usageHistory` di SQLite 9router secara read-only (`NINE_ROUTER_DB`, bawaan `~/.9router/db/data.sqlite`).
+Tiap jawaban AI dari 9router membawa field `usage`; `src/ai.ts` mencatatnya ke tabel `token_pakai` (waktu, modul, model, token) di database bot. Pemakaian per modul jadi tetap terpisah walau semua modul memakai API key 9router yang sama, dan tidak perlu membaca database 9router.
 
-- Baris dicocokkan dengan nilai `AI_KEY_<MODUL>` di `.env`, jadi pemakaian per modul mengikuti API key-nya. Key lain di 9router tidak ikut dihitung. Tabel `apiKeys` milik 9router tidak dibaca.
-- Token = `promptTokens + completionTokens`. Hari dihitung dalam WIB.
+- Token = `total_tokens` (atau `prompt_tokens + completion_tokens`). Hari dihitung dalam WIB.
 - `/token`: total hari ini dan 7 hari terakhir, per modul dan per model. Hari ini juga menampilkan persentase terhadap batas.
-- Pemisahan hanya per bot (modul), tidak per orang.
 
 Batas harian per modul: bawaan di `src/config.ts`, bisa diganti dengan `BATAS_TOKEN_<MODUL>`. Sebelum memanggil AI, modul mengecek pemakaian hari ini. Kalau sudah mencapai batas, panggilan dibatalkan, keadaan modul jadi `error` dengan label `batas token`, dan kamu menerima pesan berisi angka pemakaian dan batasnya. Modul yang tidak punya batas di config selalu ditolak.
 
-Catatan:
-- Pengecekan dilakukan sebelum panggilan, jadi satu panggilan terakhir bisa sedikit melewati batas.
-- Kalau file SQLite 9router tidak ditemukan, batas tidak dicek (AI tetap jalan) dan `/token` memberi tahu path yang dicari.
+Pengecekan dilakukan sebelum panggilan, jadi satu panggilan terakhir bisa sedikit melewati batas. `NINE_ROUTER_DB` kini hanya dipakai untuk backup database 9router.
 
 ## Jadwal dan brief pagi
 
@@ -110,7 +107,7 @@ Login Google (sekali, di laptop):
 
 Pemakaian:
 - Baca: "besok ada apa?", "jadwal minggu ini", "jadwal minggu depan", "lusa ada acara?", atau `/jadwal [hari ini|besok|lusa|minggu ini|minggu depan]`.
-- Tulis: "tambah rapat Kamis jam 10", "jadwalkan ngopi sama Budi besok jam 4", "tambah deadline laporan Jumat". Kalimat biasa yang menyebut hari dan jenis acara juga dikenali, misalnya "besok aku ada janjian ketemu dosen" (kecuali pertanyaan; aturannya di `src/niat-jadwal.ts`). AI (key `bot-jadwal`) mengurai jadi acara, bot menampilkan ringkasannya, dan baru menulis ke kalender setelah dibalas "ya" (berlaku 30 menit). Tanpa jam selesai, acara dibuat 1 jam.
+- Tulis: "tambah rapat Kamis jam 10", "jadwalkan ngopi sama Budi besok jam 4", "tambah deadline laporan Jumat". Kalimat biasa yang menyebut hari dan jenis acara juga dikenali, misalnya "besok aku ada janjian ketemu dosen" (kecuali pertanyaan; aturannya di `src/niat.ts`). AI (key `bot-jadwal`) mengurai jadi acara, bot menampilkan ringkasannya, dan baru menulis ke kalender setelah dibalas "ya" (berlaku 30 menit). Tanpa jam selesai, acara dibuat 1 jam.
 - Deadline = acara seharian yang judulnya diawali "Deadline". Permintaan tentang deadline otomatis dibuat seharian.
 
 Brief pagi dikirim sekali sehari mulai 06.00 WIB (kalau bot baru menyala setelah jam 6, brief hari itu langsung dikirim): jadwal hari ini, deadline 7 hari ke depan, slot kosong hari ini (07.00–22.00, minimal 30 menit), dan 3 temuan teratas Radar. `/brief` menampilkannya kapan saja.
@@ -119,7 +116,7 @@ Brief pagi dikirim sekali sehari mulai 06.00 WIB (kalau bot baru menyala setelah
 
 Alur harian:
 
-1. Siang: kirim catatan diawali `tadi`, `kegiatan:`, `logbook:`, atau `log:`, misalnya "tadi ngajar Dev 3 materi routing". Foto yang dikirim ke bot disimpan sebagai bukti hari itu (keterangan foto ikut jadi catatan). `/logbook` menampilkan catatan hari ini, `/logbook batal` menghapus yang terakhir. Catatan berisi jumlah uang ("tadi beli bensin 20rb") masuk keuangan, bukan logbook.
+1. Siang: kirim catatan diawali `tadi`/`td`/`tdi`, `kegiatan:`, `logbook:` (wajib titik dua), `log:`, atau `catat logbook`; awalan `barusan`, `abis`, atau `hari ini` juga dikenali kalau ada kata kegiatan (ngajar, rapat, bantu, review, ...), misalnya "tadi ngajar Dev 3 materi routing". Foto yang dikirim ke bot (beberapa foto sekaligus sebagai album dibalas sekali) disimpan sebagai bukti hari itu (keterangan foto ikut jadi catatan) dan langsung diunggah ke Drive `Logbook MBKM/Minggu ke-N/` dengan nama seperti `Dokumentasi Jumat 27 Nov - Rapat sama dosen bahas progres.jpg`. Topik diambil dari keterangan foto, atau dari catatan teks terakhir hari itu kalau foto tanpa keterangan. Tanpa `LOGBOOK_MULAI`, foto masuk ke folder `Logbook MBKM` langsung. Kalau unggah gagal, foto diunggah ulang saat logbook ditulis. `/logbook` menampilkan catatan hari ini, `/logbook batal` menghapus yang terakhir. Catatan berisi jumlah uang ("tadi beli bensin 20rb") masuk keuangan, bukan logbook.
 2. Besok pagi, sesi Claude Code pertama di laptop menjalankan `scripts/jejak-kerja.ts` lewat hook SessionStart (sekali sehari, di background, tanpa memakai kuota Claude). Skrip mengumpulkan jejak kemarin:
    - commit kemarin (author = `git config user.email`) dari semua repo sampai kedalaman 3 di `~/Documents/Udinus/Semester 5/`, dengan link GitHub;
    - entri tanggal kemarin di `_log.md` tiap proyek di vault;
@@ -128,7 +125,7 @@ Alur harian:
 3. Jejak dikirim lewat `ssh -W 127.0.0.1:20130` ke server lokal bot (tanpa port publik baru), dengan `JEJAK_TOKEN` di header. Token tidak muncul di daftar proses VPS.
 4. Bot membaca baris judul sheet (`LOGBOOK_SHEET_ID`, opsional `LOGBOOK_SHEET_TAB`), lalu AI (key `bot-logbook`) menyusun draft per kolom. Kolom yang namanya mengandung "tanggal" diisi tanggal, kolom "bukti/dokumentasi/lampiran/link" diisi otomatis saat ditulis. Bagian yang tidak diketahui ditandai `[ISI: ...]`.
 5. Koreksi lewat chat: "tambahin: konsultasi Pak Adit jam 2", "ubah: ...", "hapus: ...".
-6. Balas "oke": foto diunggah ke folder Drive "Logbook MBKM", lalu satu baris ditulis ke sheet. Kolom bukti berisi link Drive dan link commit. Draft berlaku 48 jam; `/logbook draft` memunculkannya lagi.
+6. Tulis langsung (kalau `LOGBOOK_SHEET_ID` diisi dan sheet punya baris untuk tanggal itu, "Jumat, 27 November 2026" atau "2026-11-27"): tiap catatan, foto berketerangan, `/logbook batal`, atau jejak laptop/GitHub yang masuk membuat AI menyusun ulang kolom kegiatan dari semua bahan hari itu dan langsung menulisnya ke baris tersebut, tanpa draft dan "oke". Isi yang ditulis bot disimpan (kv `logbook_sheet_<tanggal>`); sel yang isinya berbeda dari tulisan bot dianggap diketik sendiri dan tidak ditimpa. Kolom Minggu tidak disentuh. Kolom Dokumentasi (di-merge per minggu) diisi link folder Drive "Minggu ke-N" saat masih kosong dan sudah ada foto. `/logbook buat` dan `/logbook kemarin` menulis ulang. Kalau tanggalnya tidak ada di sheet (misalnya hari Sabtu), alur draft di bawah yang dipakai: balas "oke" untuk menambah baris baru, dengan link foto dan commit di kolom bukti.
 7. Cadangan: kalau sampai 06.00 belum ada jejak kemarin dari laptop, bot membuat draft dari commit GitHub (`GITHUB_USER`, `GITHUB_TOKEN`; search API, commit repo TK disamarkan) dan catatan chat. Kalau jejak laptop datang belakangan, draft diganti (selama belum ditulis).
 
 Tiap Jumat 17.00 bot mengirim draft "Kegiatan Minggu ke-N" (Deskripsi Singkat, Capaian Kegiatan, Perangkat Keras, Perangkat Lunak, Materi, Tugas) dari logbook minggu itu, hanya ke chat. N dihitung dari `LOGBOOK_MULAI` (tanggal mulai program, `YYYY-MM-DD`).
@@ -150,14 +147,14 @@ Mencari promo/diskon langganan AI dan model AI gratis, untuk kamu sendiri. Jalan
 - Reddit lewat API resmi OAuth (app-only). Reddit menolak JSON dan RSS tanpa login dari laptop maupun VPS (403/429), jadi Reddit hanya jalan kalau `REDDIT_CLIENT_ID` dan `REDDIT_CLIENT_SECRET` diisi (buat app tipe "script" di reddit.com/prefs/apps). Tanpa itu dilewati.
 - RSS/Atom blog dan changelog provider (Google AI, Google Developers, OpenAI, Hugging Face, GitHub Changelog). Anthropic tidak menyediakan RSS di `/news/rss.xml`.
 
-Jeda antarpanggilan 1,5 detik, User-Agent generik `radar-bot/1.0`, tanpa browser headless dan tanpa scraping. Duplikat dibuang berdasarkan URL (tabel `radar_item`). Item baru (maksimal 60 per putaran) dinilai AI dalam batch 25 (key `bot-radar`, model `AI_MODEL_RADAR`, bawaan `gemini/gemini-2.5-flash-lite`): skor relevansi 0–10, kategori (promo, model_gratis, rilis, lainnya), dan tanda curiga (phishing, jual/sharing akun, melanggar ToS).
+Jeda antarpanggilan 1,5 detik, User-Agent generik `radar-bot/1.0`, tanpa browser headless dan tanpa scraping. Duplikat dibuang berdasarkan URL (tabel `radar_item`). Item baru (maksimal 60 per putaran) dinilai AI dalam batch 25 (key `bot-radar`, model `AI_MODEL_RADAR`, bawaan `gpt`): skor relevansi 0–10, kategori (promo, model_gratis, rilis, lainnya), dan tanda curiga (phishing, jual/sharing akun, melanggar ToS).
 
 - Skor 8 ke atas dan tidak curiga: langsung dikirim.
 - Ringkasan 19.00 WIB: item skor 5 ke atas dari 24 jam terakhir yang belum dikirim. Item curiga ditaruh terpisah dengan peringatan.
 - Brief pagi: 3 teratas dari 24 jam terakhir.
 - `/radar` menampilkan 10 teratas, `/radar cek` menjalankan satu putaran sekarang.
 
-Kalau 9router menolak model `gemini-2.5-flash-lite`, ganti `AI_MODEL_RADAR` dengan model Gemini lain yang tersedia di dashboard.
+Kalau 9router menolak model di `AI_MODEL_RADAR`, isi dengan nama combo atau model lain yang ada di dashboard.
 
 ## Markas Bot 3D
 
@@ -175,7 +172,7 @@ Keadaan ke avatar (`lib/markas.ts`, diuji `markas/lib/markas.test.ts`):
 - error atau lewat batas token: angkat tangan di mejanya, layar merah;
 - mati: berjalan keluar lewat pintu gedung.
 
-Di atas avatar: nama, aktivitas, token hari ini, dan ⚠ kalau pemakaian hari ini sudah 80% dari batas. Papan token di dinding Ruang Pribadi (seberang pintu): total hari ini, per bot, per model, sisa jatah gratis Gemini (`JATAH_GEMINI_HARIAN`, bawaan 1.000.000 token; angka perkiraan, sesuaikan sendiri), dan grafik 7 hari.
+Di atas avatar: nama, aktivitas, token hari ini, dan ⚠ kalau pemakaian hari ini sudah 80% dari batas. Papan token di dinding Ruang Pribadi (seberang pintu): total hari ini, per bot, per model, sisa jatah gratis Gemini (`JATAH_GEMINI_HARIAN`, bawaan 1.000.000 token; hanya menghitung model `gemini/...`, jadi kosong selama bot memakai GPT), dan grafik 7 hari.
 
 Data: bot menyediakan `GET /api/snapshot` dan `GET /api/events` (SSE, dikirim saat berubah, dicek tiap 5 detik) di `127.0.0.1:20130`. Bot TK nanti melapor dengan `POST /api/lapor` (header `Authorization: Bearer <LAPOR_TOKEN>`, body `{"nama":"tk","keadaan":"kerja","aktivitas":"absen pagi","antrean":3}`). Nama hanya boleh `tk` atau `tk-<huruf/angka>`, aktivitas dipotong 40 karakter. Jangan kirim nama guru atau wali murid.
 
@@ -228,7 +225,7 @@ VPS `keyens@38.9.47.250` dipakai bareng. Bot tidak memakai vhost, port publik, a
 
 | Unit | Isi |
 |---|---|
-| `bot-pribadi-9router.service` | 9router 0.5.119, `127.0.0.1:20128`, `MemoryHigh=320M`, `MemoryMax=384M` |
+| `bot-pribadi-9router.service` | 9router 0.5.123, `127.0.0.1:20128`, `MemoryHigh=320M`, `MemoryMax=384M` |
 | `bot-pribadi.service` | bot, `MemoryHigh=256M`, `MemoryMax=384M` (256 MB jadi batas lunak; Baileys menambah ±50 MB saat WA aktif) |
 | `bot-pribadi-restart.path` + `.service` | restart bot saat `/opt/bot-pribadi/.deploy` berubah |
 | `bot-pribadi-backup.timer` + `.service` | backup harian 03.30 WIB |
@@ -249,15 +246,23 @@ Semua unit berjalan sebagai `keybot` (tanpa sudo) dengan `ProtectSystem=strict` 
    ssh -t keyens@38.9.47.250 'sudo bash ~/bot-pribadi-setup/vps-setup.sh'
    ```
 
-   Skrip menampilkan `free -h` sebelum dan sesudah, membuat user `keybot`, memasang 9router, unit, dan timer. Password dashboard 9router, `JEJAK_TOKEN`, dan `LAPOR_TOKEN` hanya tampil sekali saat dibuat: simpan di password manager. Dijalankan ulang, skrip hanya menambah kunci env yang belum ada, isi lama tidak diubah.
+   Skrip menampilkan `free -h` sebelum dan sesudah, membuat user `keybot`, memasang 9router, unit, dan timer. Skrip meminta password dashboard 9router (ketik sendiri, misalnya sama dengan 9router laptop; kosong = dibuat acak). `JEJAK_TOKEN`, `LAPOR_TOKEN`, dan password acak hanya tampil sekali saat dibuat: simpan di password manager. Dijalankan ulang, skrip hanya menambah kunci env yang belum ada, isi lama tidak diubah.
 
 2. Buka dashboard 9router lewat SSH tunnel (port laptop 20129, supaya tidak bentrok dengan 9router lokal):
 
    ```bash
-   ssh -N -L 20129:127.0.0.1:20128 keyens@38.9.47.250
+   ssh -N -L 20129:127.0.0.1:20128 -L 1455:127.0.0.1:1455 keyens@38.9.47.250
    ```
 
-   Buka `http://127.0.0.1:20129/dashboard`, login dengan password tadi. Providers: sambungkan Gemini saja (API key AI Studio). API Keys: buat `bot-chat`, `bot-keuangan`, `bot-jadwal`, `bot-logbook`, `bot-radar`. Jangan aktifkan tunnel, MITM, atau multi-akun.
+   Buka `http://127.0.0.1:20129/dashboard`, login dengan password tadi. Providers: Codex → Connect, login akun ChatGPT di browser laptop. Callback login Codex selalu ke `localhost:1455` (karena itu port 1455 ikut di-tunnel); kalau halaman callback gagal terbuka, salin URL lengkapnya dari address bar ke kolom "paste callback URL manually" di dashboard. Lalu buat combo `gpt` seperti 9router laptop. API Keys: buat `bot-chat`, `bot-keuangan`, `bot-jadwal`, `bot-logbook`, `bot-radar`. Jangan aktifkan tunnel atau MITM.
+
+   Opsional, dashboard lewat domain (tanpa tunnel, bisa dari HP): tambah A record `router.keynaffz.my.id -> 38.9.47.250` di Jagoan Hosting, lalu
+
+   ```bash
+   scp scripts/router-setup.sh keyens@38.9.47.250:~/bot-pribadi-setup/ && ssh -t keyens@38.9.47.250 'sudo bash ~/bot-pribadi-setup/router-setup.sh'
+   ```
+
+   Skrip memasang vhost nginx `router` dengan HTTPS (certbot) dan login nginx (username dan password diketik saat skrip jalan), di depan password 9router. `/v1/` ditutup dari luar karena bot memanggil 9router langsung di `127.0.0.1`. Login Codex lewat domain: callback ke `localhost:1455` pasti gagal dibuka, jadi salin URL-nya ke kolom "paste callback URL manually". Subdomain lain: `router-setup.sh nama.keynaffz.my.id`. Lepas: `router-setup.sh --rollback`.
 
 3. Isi env bot:
 
@@ -299,7 +304,7 @@ Untuk mengikuti log langsung: `journalctl -u bot-pribadi -f` (atau `-u bot-priba
 
 ### Backup dan restore
 
-Tiap hari 03.30 WIB (acak sampai 10 menit, dikejar kalau VPS mati saat itu): `bot-YYYY-MM-DD.sqlite` dan `9router-YYYY-MM-DD.sqlite` di `/var/lib/keybot/backup/`, disimpan 7 hari. Backup 9router memuat API key Gemini dan key modul, jadi foldernya 700. Backup ada di disk VPS yang sama; salin ke laptop sesekali kalau perlu. Foto logbook (`logbook/`) dan sesi WA (`wa-auth/`) tidak ikut backup: foto diunggah ke Drive saat logbook ditulis, sesi WA cukup dipasangkan ulang.
+Tiap hari 03.30 WIB (acak sampai 10 menit, dikejar kalau VPS mati saat itu): `bot-YYYY-MM-DD.sqlite` dan `9router-YYYY-MM-DD.sqlite` di `/var/lib/keybot/backup/`, disimpan 7 hari. Backup 9router memuat token login provider dan key modul, jadi foldernya 700. Backup ada di disk VPS yang sama; salin ke laptop sesekali kalau perlu. Foto logbook (`logbook/`) dan sesi WA (`wa-auth/`) tidak ikut backup: foto diunggah ke Drive saat logbook ditulis, sesi WA cukup dipasangkan ulang.
 
 Backup manual: `sudo systemctl start bot-pribadi-backup`. Restore bot: `sudo systemctl stop bot-pribadi`, salin file backup ke `/var/lib/keybot/bot.sqlite` (pemilik `keybot`, mode 600), hapus `bot.sqlite-wal` dan `bot.sqlite-shm` kalau ada, lalu `sudo systemctl start bot-pribadi`.
 

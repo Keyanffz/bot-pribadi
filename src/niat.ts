@@ -1,0 +1,58 @@
+// Aturan "maksud pesan" tanpa AI. Dites di niat.test.ts dengan kalimat gaya chat sehari-hari.
+
+const PERINTAH_JADWAL =
+  /^(jadwalkan\b|ingetin\b|ingatkan\b|(tambah|tambahkan|buat|bikin|catat)\s+(jadwal|acara|rapat|deadline|event|janji|kelas|meeting|agenda)\b)|\bke kalender\b/i;
+const HARI =
+  /\b(besok|bsk|besuk|bsok|lusa|lsa|senin|selasa|rabu|kamis|jumat|jum'at|sabtu|hari minggu|minggu depan|tanggal \d{1,2}|tgl \d{1,2})\b/i;
+// "hari ini" saja juga dipakai logbook ("hari ini ngajar kelas dev 2"), jadi harus ada penanda rencana.
+const NANTI = /\b(nanti|ntar|nnti|entar)\b|\b(hari ini|pagi ini|siang ini|sore ini|malam ini)\b.*\b(mau|akan|ada)\b/i;
+const ACARA =
+  /\b(janji|janjian|ketemu|bertemu|rapat|meeting|bimbingan|kelas|kls|kuliah|matkul|ujian|uts|uas|kuis|quiz|presentasi|sidang|seminar|webinar|acara|deadline|interview|wawancara)\b/i;
+const TANYA = /\?|\b(apa|apakah|kapan|berapa|brp|gak|nggak|enggak|ga|ngapain)\b/i;
+const BACA_JADWAL = /jadwal|agenda|\bada apa\b|\bngapain\b|\bkegiatan apa\b|\bdeadline\b/i;
+
+// Perintah eksplisit ("tambah rapat Kamis jam 10") atau pernyataan berhari + berjenis acara
+// ("besok aku ada janjian ketemu dosen"). Tetap lewat konfirmasi ya/tidak sebelum ditulis.
+export function mintaTambah(teks: string): boolean {
+  return PERINTAH_JADWAL.test(teks) || ((HARI.test(teks) || NANTI.test(teks)) && ACARA.test(teks) && !TANYA.test(teks));
+}
+
+// Rentang harinya dicek terpisah di jadwal.ts.
+export function mintaBaca(teks: string): boolean {
+  return BACA_JADWAL.test(teks) || (TANYA.test(teks) && ACARA.test(teks));
+}
+
+// "logbook:" wajib pakai titik dua, supaya "logbook hari ini isinya apa?" tidak ikut tercatat.
+const LOG_AWALAN = /^((logbook|kegiatan)\s*:|log\s*:|catat\s+(logbook|kegiatan)\b)/i;
+const LOG_TADI = /^(tadi|td|tdi)\s/i;
+const LOG_LAMPAU = /^(barusan|abis|habis|hari ini|pagi ini|pagi tadi|siang ini|siang tadi|sore ini|sore tadi)\s/i;
+const KEGIATAN =
+  /\b(ngajar|mengajar|bantu|bantuin|membantu|rapat|meeting|review|koreksi|ngoreksi|menilai|asistensi|mentoring|bimbingan|diskusi|presentasi|debug|ngoding|coding|ngerjain|mengerjakan|nyiapin|menyiapkan|bikin|membuat|belajar|riset|nulis|menulis|dokumentasi|deploy)\b/i;
+
+// Uang dicek lebih dulu di core.ts, jadi "tadi beli bensin 20rb" tetap masuk keuangan.
+export function catatanLogbook(teks: string): boolean {
+  return LOG_AWALAN.test(teks) || LOG_TADI.test(teks) || (LOG_LAMPAU.test(teks) && KEGIATAN.test(teks));
+}
+
+export type PerintahBebas = { perintah: "rekap"; periode: "minggu" | "bulan" } | { perintah: "batal" };
+
+const REKAP = /^rekap(an)?\b/i;
+const SOAL_UANG = /\b(pengeluaran|pemasukan|keuangan|duit|uang|jajan)\b/i;
+const MINTA_ANGKA = /\?|\b(brp|berapa|total|rekap)\b/i;
+// Hanya objek umum ("yg tadi", "catatan terakhir"), supaya "hapus jadwal rapat tadi" tidak ikut.
+const BATAL =
+  /^(batal|batalin|batalkan|hapus|undo)\s+((yg|yang|catatan|data|transaksi|uang|pengeluaran|pemasukan|logbook|kegiatan)\s+){0,3}(tadi|terakhir|barusan)\b/i;
+
+// Kalimat yang maksudnya sama dengan /rekap atau /batal.
+export function perintahBebas(teks: string): PerintahBebas | undefined {
+  if (REKAP.test(teks) || (SOAL_UANG.test(teks) && MINTA_ANGKA.test(teks) && !/\d/.test(teks)))
+    return { perintah: "rekap", periode: /\bbulan\b/i.test(teks) ? "bulan" : "minggu" };
+  if (BATAL.test(teks)) return { perintah: "batal" };
+  return undefined;
+}
+
+const NOMINAL = /\d+(?:[.,]\d+)*\s*(rb|ribu|rebu|k|jt|juta)\b|\brp\.?\s*\d/gi;
+
+export function banyakNominal(teks: string): boolean {
+  return (teks.match(NOMINAL) ?? []).length > 1;
+}

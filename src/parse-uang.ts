@@ -26,7 +26,7 @@ const TOKEN_UANG = /^(\d+(?:[.,]\d+)*)(rb|ribu|rebu|k|jt|juta)?$/;
 const RIBUAN = /^\d{1,3}(?:[.,]\d{3})+$/;
 const MAKS_KATA = 8;
 
-const PETUNJUK_UANG = /\b(rp|rb|ribu|rebu|jt|juta|perak|goceng|ceban|gocap|cepek|noceng)\b|\d\s*k\b/i;
+const PETUNJUK_UANG = /\b(rp|rb|ribu|rebu|jt|juta|perak|goceng|ceban|gocap|cepek|noceng)\b|\d\s*(k|rb|ribu|rebu|jt|juta)\b/i;
 
 function bacaJumlah(token: string): number | undefined {
   const m = TOKEN_UANG.exec(token);

@@ -1,5 +1,6 @@
 import { completeJson } from "./ai.ts";
 import { db } from "./db.ts";
+import { banyakNominal } from "./niat.ts";
 import { KATEGORI_KELUAR, KATEGORI_MASUK, mungkinUang, parseUang, type Transaksi } from "./parse-uang.ts";
 
 const BIAYA_OJOL = ["bensin", "motor"];
@@ -61,6 +62,8 @@ export async function catat(teks: string): Promise<string | undefined> {
   let t = parseUang(teks);
   let sumber: "parser" | "ai" = "parser";
   if (!t && mungkinUang(teks)) {
+    if (banyakNominal(teks))
+      return 'Satu pesan untuk satu transaksi ya. Kirim terpisah, misalnya "makan siang 15rb" lalu "es teh 5rb".';
     t = await uraiDenganAI(teks);
     sumber = "ai";
   }

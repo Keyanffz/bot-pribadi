@@ -1,13 +1,16 @@
 import { BatasTokenError } from "./ai.ts";
 import { buatBrief } from "./brief.ts";
-import { chat } from "./chat.ts";
+import { chat, simpanRiwayat } from "./chat.ts";
+import { db } from "./db.ts";
 import { bacaJadwal, tambahJadwal } from "./jadwal.ts";
 import { batal, catat, rekap } from "./keuangan.ts";
 import { jawabKonfirmasi } from "./konfirmasi.ts";
 import { catatKegiatan, koreksiDraft, perintahLogbook, simpanFoto } from "./logbook.ts";
+import { perintahBebas } from "./niat.ts";
 import { putaranRadar, teratasRadar } from "./radar.ts";
 import { sambil, teksStatus } from "./status.ts";
 import { teksToken } from "./token.ts";
+import { tanggalWIB } from "./waktu.ts";
 
 const HELP = `Halo! Ketik biasa saja, aku yang memilah.
 
@@ -36,6 +39,33 @@ const HELP = `Halo! Ketik biasa saja, aku yang memilah.
 
 Pesan lain dijawab AI. /bantuan untuk lihat ini lagi.`;
 
+const terbaru = db.prepare(`
+  SELECT (SELECT max(created_at) FROM transaksi) AS uang,
+         (SELECT max(created_at) FROM logbook_catatan WHERE tanggal = ?) AS log
+`);
+
+// "batal yg tadi": hapus catatan uang atau logbook hari ini, mana yang paling baru.
+async function batalTerakhir(teks: string): Promise<string> {
+  if (/\b(logbook|kegiatan)\b/i.test(teks)) return perintahLogbook("batal");
+  if (/\b(uang|pengeluaran|pemasukan|keuangan)\b/i.test(teks)) return batal();
+  const t = terbaru.get(tanggalWIB());
+  return t?.log && (!t.uang || String(t.log) > String(t.uang)) ? perintahLogbook("batal") : batal();
+}
+
+// Chat AI membalas "PERINTAH: ..." kalau kalimat bebas sebenarnya minta fitur bot.
+// Hanya perintah baca atau yang lewat konfirmasi; hapus data (/batal, /logbook batal) tidak boleh.
+const PERINTAH_AI = /^PERINTAH:\s*`?([^`\n]+)`?\s*$/im;
+const BOLEH_AI =
+  /^(\/(rekap|jadwal|brief|radar|status|token|bantuan)\b|\/logbook(\s+(draft|buat|kemarin))?$|tambah jadwal\s)/i;
+
+async function chatAtauPerintah(input: string): Promise<string> {
+  const balas = await chat(input);
+  const perintah = PERINTAH_AI.exec(balas)?.[1]?.trim();
+  if (!perintah) return balas;
+  if (!BOLEH_AI.test(perintah)) return "Itu belum bisa dijalankan lewat obrolan. Ketik /bantuan untuk lihat caranya.";
+  return jawab(perintah);
+}
+
 async function jawab(input: string): Promise<string> {
   const [perintah = "", ...sisa] = input.split(/\s+/);
   const arg = sisa.join(" ").toLowerCase();
@@ -62,30 +92,42 @@ async function jawab(input: string): Promise<string> {
       return teratasRadar(10) ?? "Belum ada temuan Radar dalam 24 jam.";
   }
 
+  const konfirmasi = (await jawabKonfirmasi(input)) ?? (await koreksiDraft(input));
+  if (konfirmasi) return konfirmasi;
+
+  const bebas = perintahBebas(input);
+  if (bebas?.perintah === "rekap") return rekap(bebas.periode);
+  if (bebas?.perintah === "batal") return batalTerakhir(input);
+
   return (
-    (await jawabKonfirmasi(input)) ??
-    (await koreksiDraft(input)) ??
     (await tambahJadwal(input)) ??
     (await catat(input)) ??
-    catatKegiatan(input) ??
+    (await catatKegiatan(input)) ??
     (await sambil("jadwal", "membaca kalender", () => bacaJadwal(input))) ??
-    chat(input)
+    chatAtauPerintah(input)
   );
 }
 
-export type Masukan = { teks: string; foto?: Uint8Array };
+// foto berisi lebih dari satu untuk album Telegram, supaya dibalas sekali.
+export type Masukan = { teks: string; foto?: Uint8Array[] };
 
 export async function handleText(text: string): Promise<string> {
   return handlePesan({ teks: text });
 }
 
-export async function handlePesan(pesan: Masukan): Promise<string> {
+async function proses(pesan: Masukan): Promise<string> {
   try {
-    if (pesan.foto) return simpanFoto(pesan.foto, pesan.teks.trim());
+    if (pesan.foto?.length) return await simpanFoto(pesan.foto, pesan.teks.trim());
     return await jawab(pesan.teks.trim());
   } catch (err) {
     if (err instanceof BatasTokenError) return err.message;
     console.error(err);
     return "Maaf, ada error. Coba lagi sebentar lagi.";
   }
+}
+
+export async function handlePesan(pesan: Masukan): Promise<string> {
+  const balasan = await proses(pesan);
+  simpanRiwayat(pesan.foto?.length ? `[kirim ${pesan.foto.length} foto] ${pesan.teks.trim()}` : pesan.teks.trim(), balasan);
+  return balasan;
 }

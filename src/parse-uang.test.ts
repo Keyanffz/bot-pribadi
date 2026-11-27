@@ -43,3 +43,10 @@ test("petunjuk untuk cadangan AI", () => {
   assert.equal(mungkinUang("jelaskan HTTP 404"), false);
   assert.equal(mungkinUang("berapa 15k dollar ke rupiah?"), false);
 });
+
+test("mungkinUang mengenali nominal yang menempel ke angka", () => {
+  assert.equal(mungkinUang("makan siang 15rb sama es teh 5rb"), true);
+  assert.equal(mungkinUang("habis 2jt buat servis motor sama ganti ban kemarin sore"), true);
+  assert.equal(mungkinUang("berapa 15% dari 200rb?"), false);
+  assert.equal(mungkinUang("halo"), false);
+});

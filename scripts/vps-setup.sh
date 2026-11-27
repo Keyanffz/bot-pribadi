@@ -3,7 +3,7 @@
 set -euo pipefail
 trap 'echo "GAGAL di baris $LINENO: $BASH_COMMAND" >&2' ERR
 
-NINE_ROUTER_VERSION=0.5.119
+NINE_ROUTER_VERSION=0.5.123
 BOT_USER=keybot
 DATA=/var/lib/keybot
 CODE=/opt/bot-pribadi
@@ -39,8 +39,8 @@ acak() { head -c 32 /dev/urandom | base64 | tr -d '/+=' | head -c 40; }
 TEMPLATE="TELEGRAM_TOKEN=
 TELEGRAM_OWNER_CHAT_ID=
 AI_BASE_URL=http://127.0.0.1:20128/v1
-AI_MODEL=gemini/gemini-2.5-flash
-AI_MODEL_RADAR=gemini/gemini-2.5-flash-lite
+AI_MODEL=gpt
+AI_MODEL_RADAR=gpt
 AI_KEY_CHAT=
 AI_KEY_KEUANGAN=
 AI_KEY_JADWAL=
@@ -89,10 +89,20 @@ while IFS= read -r baris; do
 done <<< "$TEMPLATE"
 unset nilai
 if [[ ! -f $ETC/9router.env ]]; then
+  # Diketik sendiri (boleh sama dengan password 9router laptop) supaya tidak tampil di layar atau log.
+  # Kosong = dibuat acak. Kutip, backslash, $, dan spasi ditolak karena bisa merusak EnvironmentFile systemd.
+  read -rsp "   Password dashboard 9router (kosong = acak): " PASS; echo
+  if [[ -n $PASS ]]; then
+    [[ $PASS =~ [\"\'\\\$[:space:]] ]] && { echo "Password tidak boleh berisi kutip, backslash, \$, atau spasi." >&2; exit 1; }
+    read -rsp "   Ulangi password: " PASS2; echo
+    [[ $PASS == "$PASS2" ]] || { echo "Password tidak sama, jalankan ulang skrip." >&2; exit 1; }
+    unset PASS2
+  else
+    PASS=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
+    echo "   Password acak dashboard 9router (tampil sekali ini, simpan di password manager): $PASS"
+  fi
   install -o root -g "$BOT_USER" -m 640 /dev/null "$ETC/9router.env"
-  PASS=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
   printf 'INITIAL_PASSWORD=%s\n' "$PASS" > "$ETC/9router.env"
-  echo "   Password dashboard 9router (tampil sekali ini, simpan di password manager): $PASS"
   unset PASS
 fi
 

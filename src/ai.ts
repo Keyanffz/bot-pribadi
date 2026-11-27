@@ -1,10 +1,14 @@
 import { aiKey, aiModel, batasToken, config } from "./config.ts";
 import { lapor } from "./status.ts";
-import { tokenHariIni } from "./token.ts";
+import { catatToken, tokenHariIni } from "./token.ts";
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
-type Completion = { choices?: { message?: { content?: string | null } }[] };
+type Completion = {
+  model?: string;
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  choices?: { message?: { content?: string | null } }[];
+};
 
 export class BatasTokenError extends Error {}
 
@@ -28,6 +32,8 @@ export async function complete(modul: string, messages: ChatMessage[], aktivitas
     });
     if (!res.ok) throw new Error(`9router ${res.status}: ${(await res.text()).slice(0, 300)}`);
     const data = (await res.json()) as Completion;
+    const u = data.usage;
+    catatToken(modul, data.model ?? aiModel(modul), u?.total_tokens ?? (u?.prompt_tokens ?? 0) + (u?.completion_tokens ?? 0));
     const text = data.choices?.[0]?.message?.content;
     if (!text) throw new Error("9router mengembalikan jawaban kosong");
     lapor(modul, "nganggur");

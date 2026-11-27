@@ -1,10 +1,15 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
 
 function need(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} belum diisi di .env`);
   return value;
+}
+
+// Chat ID salah (mis. token tertempel di sini) membuat semua pesan diabaikan tanpa error, jadi gagal start saja.
+function chatId(name: string): number {
+  const value = need(name).trim();
+  if (!/^-?\d+$/.test(value)) throw new Error(`${name} harus berupa angka chat ID Telegram`);
+  return Number(value);
 }
 
 const BATAS_TOKEN_BAWAAN: Record<string, number> = {
@@ -17,17 +22,16 @@ const BATAS_TOKEN_BAWAAN: Record<string, number> = {
 };
 
 const MODEL_BAWAAN: Record<string, string> = {
-  radar: "gemini/gemini-2.5-flash-lite",
+  radar: "gpt",
 };
 
 export const config = {
   telegramToken: need("TELEGRAM_TOKEN"),
-  ownerChatId: Number(need("TELEGRAM_OWNER_CHAT_ID")),
+  ownerChatId: chatId("TELEGRAM_OWNER_CHAT_ID"),
   aiBaseUrl: process.env.AI_BASE_URL || "http://127.0.0.1:20128/v1",
-  aiModel: process.env.AI_MODEL || "gemini/gemini-2.5-flash",
+  aiModel: process.env.AI_MODEL || "gpt",
   dbPath: process.env.DB_PATH || "data/bot.sqlite",
   dataDir: process.env.DATA_DIR || "data",
-  nineRouterDb: process.env.NINE_ROUTER_DB || join(homedir(), ".9router/db/data.sqlite"),
   httpPort: Number(process.env.HTTP_PORT || 20130),
 };
 

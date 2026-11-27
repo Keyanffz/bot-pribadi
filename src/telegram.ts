@@ -10,10 +10,13 @@ type Update = {
     text?: string;
     caption?: string;
     photo?: { file_id: string; file_size?: number }[];
+    media_group_id?: string;
   };
 };
 
-export type Pesan = { teks: string; foto?: Uint8Array };
+type Msg = NonNullable<Update["message"]>;
+
+export type Pesan = { teks: string; foto?: Uint8Array[] };
 
 type ApiResponse<T> = { ok: boolean; result: T; description?: string };
 
@@ -47,6 +50,22 @@ async function unduhFoto(fileId: string): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer());
 }
 
+// Album Telegram datang sebagai beberapa pesan dengan media_group_id yang sama; digabung jadi satu.
+export function kelompokkan(updates: Update[]): { updateId: number; msgs: Msg[] }[] {
+  const hasil: { updateId: number; msgs: Msg[] }[] = [];
+  for (const u of updates) {
+    const m = u.message;
+    const akhir = hasil.at(-1);
+    if (m?.media_group_id && akhir?.msgs[0]?.media_group_id === m.media_group_id) {
+      akhir.msgs.push(m);
+      akhir.updateId = u.update_id;
+    } else {
+      hasil.push({ updateId: u.update_id, msgs: m ? [m] : [] });
+    }
+  }
+  return hasil;
+}
+
 export async function poll(onPesan: (pesan: Pesan) => Promise<string>): Promise<never> {
   let offset = Number(getKv("telegram_offset") ?? 0);
   for (;;) {
@@ -54,27 +73,40 @@ export async function poll(onPesan: (pesan: Pesan) => Promise<string>): Promise<
     let updates: Update[];
     try {
       updates = await call<Update[]>("getUpdates", { offset, timeout: 50, allowed_updates: ["message"] }, 65_000);
+      // Foto album kadang terbagi ke dua putaran getUpdates: tunggu sebentar dan ambil sisanya.
+      const akhir = updates.at(-1);
+      if (akhir?.message?.media_group_id) {
+        await sleep(1_500);
+        const sisa = await call<Update[]>("getUpdates", { offset: akhir.update_id + 1, timeout: 0, allowed_updates: ["message"] });
+        updates.push(...sisa);
+      }
     } catch (err) {
       console.error(err);
       lapor("telegram", "error", "gagal mengambil pesan");
       await sleep(5_000);
       continue;
     }
-    for (const update of updates) {
-      offset = update.update_id + 1;
+    for (const { updateId, msgs } of kelompokkan(updates)) {
+      offset = updateId + 1;
       setKv("telegram_offset", String(offset));
-      const msg = update.message;
-      if (!msg || msg.chat.type !== "private" || msg.chat.id !== config.ownerChatId) continue;
-      const foto = msg.photo?.at(-1);
-      if (!msg.text && !foto) continue;
+      const msg = msgs[0];
+      if (!msg) continue;
+      if (msg.chat.type !== "private" || msg.chat.id !== config.ownerChatId) {
+        // Tanpa log ini, TELEGRAM_OWNER_CHAT_ID yang salah terlihat seperti bot mati.
+        console.log(`Pesan dari chat ${msg.chat.id} (${msg.chat.type}) diabaikan: bukan TELEGRAM_OWNER_CHAT_ID.`);
+        continue;
+      }
+      const foto = msgs.flatMap((m) => m.photo?.slice(-1) ?? []);
+      const teks = msgs.map((m) => m.text ?? m.caption ?? "").find(Boolean) ?? "";
+      if (!teks && foto.length === 0) continue;
 
       lapor("telegram", "kerja", "memproses pesan");
       call("sendChatAction", { chat_id: msg.chat.id, action: "typing" }).catch(() => {});
       let reply: string;
       try {
         reply = await onPesan({
-          teks: msg.text ?? msg.caption ?? "",
-          foto: foto ? await unduhFoto(foto.file_id) : undefined,
+          teks,
+          foto: foto.length ? await Promise.all(foto.map((f) => unduhFoto(f.file_id))) : undefined,
         });
       } catch (err) {
         console.error(err);

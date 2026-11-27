@@ -6,16 +6,19 @@ import { db, getKv, setKv } from "./db.ts";
 import { google, googleSiap } from "./google.ts";
 import type { Jejak } from "./jejak-kumpul.ts";
 import { kirimPemilik } from "./kirim.ts";
+import { catatanLogbook } from "./niat.ts";
 import { ambil, daftarKonfirmasi, tunggu } from "./konfirmasi.ts";
 import { daftarTugas } from "./penjadwal.ts";
 import { daftarRute, kirimJson, tokenCocok } from "./server.ts";
 import { sambil } from "./status.ts";
-import { awalHari, geserHari, hariKe, labelTanggal, menitWIB, tanggalWIB } from "./waktu.ts";
+import { awalHari, geserHari, hariKe, labelTanggal, menitWIB, tanggalPanjang, tanggalWIB } from "./waktu.ts";
 
 const DRAFT_BERLAKU_MS = 48 * 3600_000;
 const KOLOM_TANGGAL = /tanggal|tgl|date/i;
 const KOLOM_BUKTI = /bukti|dokumentasi|lampiran|tautan|link/i;
-const CATATAN = /^(tadi\s|logbook:?\s|kegiatan:?\s|log:\s?)/i;
+// Kolom Minggu biasanya di-merge per minggu dan sudah diisi sendiri, jadi tidak disusun AI.
+const KOLOM_MINGGU = /^minggu\b/i;
+const kolomDisusun = (k: string) => !KOLOM_TANGGAL.test(k) && !KOLOM_BUKTI.test(k) && !KOLOM_MINGGU.test(k);
 const KOREKSI = /^(tambahin|tambahkan|tambah|ubah|ganti|hapus|koreksi|revisi|perbaiki)\s*:\s*(.+)$/is;
 const GAYA =
   "Gaya: kalimat pendek, bahasa Indonesia baku, tanpa melebih-lebihkan, jangan mengarang hal yang tidak ada di bahan. Bagian yang tidak diketahui tulis [ISI: keterangan singkat].";
@@ -55,6 +58,17 @@ function bacaJejak(tanggal: string): JejakDenganSumber | undefined {
   return r ? (JSON.parse(String(r.data)) as JejakDenganSumber) : undefined;
 }
 
+// Untuk konteks chat AI: catatan hari ini dan sejauh mana sudah ditulis ke Sheet.
+export function ringkasLogbook(tanggal: string): string {
+  const catatan = teksCatatan(tanggal);
+  const status = bacaDraft(tanggal)?.status;
+  const tahap = status === "ditulis" ? "sudah ditulis ke Google Sheet" : status === "draft" ? "draft sudah disusun, menunggu Key balas oke" : "belum ditulis ke Sheet";
+  return [
+    `Logbook hari ini: ${catatan.length} catatan, ${q.foto.all(tanggal).length} foto; ${tahap}.`,
+    ...catatan.map((c) => `- ${c}`),
+  ].join("\n");
+}
+
 function bacaDraft(tanggal: string): { isi: Draft; status: string } | undefined {
   const r = q.draft.get(tanggal);
   return r ? { isi: JSON.parse(String(r.isi)) as Draft, status: String(r.status) } : undefined;
@@ -66,10 +80,12 @@ function sheetId(): string {
   return id;
 }
 
-function rentang(sel: string): string {
+function namaRentang(sel: string): string {
   const tab = process.env.LOGBOOK_SHEET_TAB;
-  return encodeURIComponent(tab ? `'${tab.replace(/'/g, "''")}'!${sel}` : sel);
+  return tab ? `'${tab.replace(/'/g, "''")}'!${sel}` : sel;
 }
+
+const rentang = (sel: string) => encodeURIComponent(namaRentang(sel));
 
 async function bacaHeader(): Promise<string[]> {
   const data = await google<{ values?: string[][] }>(
@@ -80,6 +96,40 @@ async function bacaHeader(): Promise<string[]> {
   return header;
 }
 
+async function bacaIsiSheet(): Promise<string[][]> {
+  const data = await google<{ values?: string[][] }>(
+    `https://sheets.googleapis.com/v4/spreadsheets/${sheetId()}/values/${rentang("A1:Z")}`,
+  );
+  return data.values ?? [];
+}
+
+// kolom dan baris mulai dari 0, jadi kolom 2 baris 55 = C56.
+const sel = (kolom: number, baris: number) => namaRentang(`${String.fromCharCode(65 + kolom)}${baris + 1}`);
+
+async function ubahSel(data: { range: string; values: string[][] }[]): Promise<void> {
+  await google(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId()}/values:batchUpdate`, {
+    method: "POST",
+    json: { valueInputOption: "USER_ENTERED", data },
+  });
+}
+
+// Sheet yang barisnya sudah disiapkan per tanggal ("Jumat, 27 November 2026" atau "2026-11-27").
+// awalMinggu = baris pertama minggu itu, tempat isi sel Minggu/Dokumentasi yang di-merge per minggu.
+export function cariBaris(isi: string[][], tanggal: string): { baris: number; awalMinggu: number } | undefined {
+  const header = isi[0] ?? [];
+  const kTanggal = header.findIndex((h) => KOLOM_TANGGAL.test(h));
+  if (kTanggal < 0) return undefined;
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const panjang = tanggalPanjang(tanggal);
+  const dicari = new Set([norm(panjang), norm(panjang.replace(/^\S+,\s*/, "")), norm(tanggal)]);
+  const baris = isi.findIndex((r, i) => i > 0 && dicari.has(norm(r[kTanggal] ?? "")));
+  if (baris < 0) return undefined;
+  const kMinggu = header.findIndex((h) => KOLOM_MINGGU.test(h));
+  let awalMinggu = baris;
+  while (kMinggu >= 0 && awalMinggu > 1 && !(isi[awalMinggu]?.[kMinggu] ?? "").trim()) awalMinggu--;
+  return { baris, awalMinggu };
+}
+
 async function tambahBaris(nilai: string[]): Promise<void> {
   await google(
     `https://sheets.googleapis.com/v4/spreadsheets/${sheetId()}/values/${rentang("A1")}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
@@ -87,20 +137,44 @@ async function tambahBaris(nilai: string[]): Promise<void> {
   );
 }
 
-async function folderDrive(): Promise<string> {
-  const ada = getKv("logbook_drive_folder");
+async function folderDrive(nama: string, kunci: string, induk?: string): Promise<string> {
+  const ada = getKv(kunci);
   if (ada) return ada;
   const f = await google<{ id: string }>("https://www.googleapis.com/drive/v3/files", {
     method: "POST",
-    json: { name: "Logbook MBKM", mimeType: "application/vnd.google-apps.folder" },
+    json: { name: nama, mimeType: "application/vnd.google-apps.folder", ...(induk ? { parents: [induk] } : {}) },
   });
-  setKv("logbook_drive_folder", f.id);
+  setKv(kunci, f.id);
   return f.id;
 }
 
-async function unggahFoto(path: string, nama: string): Promise<string> {
+// Logbook MBKM / Minggu ke-N. Tanpa LOGBOOK_MULAI nomor minggu tidak diketahui, jadi foto masuk folder induk.
+async function folderFoto(tanggal: string): Promise<string> {
+  const induk = await folderDrive("Logbook MBKM", "logbook_drive_folder");
+  const n = mingguKe(tanggal);
+  return /^\d+$/.test(n) ? folderDrive(`Minggu ke-${n}`, `logbook_drive_minggu_${n}`, induk) : induk;
+}
+
+// "Dokumentasi Jumat 27 Nov - Rapat sama dosen bahas progres (2).jpg"
+export function namaFoto(tanggal: string, ke: number, topik: string): string {
+  const bersih = topik
+    .replace(/^\(foto\)\s*/, "")
+    .replace(/^(tadi|td|tdi|barusan|abis|habis)\s+/i, "")
+    .replace(/[\\/:*?"<>|\s]+/g, " ")
+    .trim();
+  const pendek = bersih.length > 60 ? bersih.slice(0, 60).replace(/\s+\S*$/, "") : bersih;
+  const judul = pendek ? ` - ${pendek[0]!.toUpperCase()}${pendek.slice(1)}` : "";
+  return `Dokumentasi ${labelTanggal(tanggal)}${judul}${ke > 1 ? ` (${ke})` : ""}.jpg`;
+}
+
+// Foto tanpa keterangan memakai catatan teks terakhir hari itu sebagai topik.
+function topikFoto(tanggal: string, keterangan: string): string {
+  return keterangan.trim() || teksCatatan(tanggal).filter((t) => !t.startsWith("(foto)")).at(-1) || "";
+}
+
+async function unggahFoto(path: string, nama: string, tanggal: string): Promise<string> {
   const batas = `batas${Date.now()}`;
-  const meta = JSON.stringify({ name: nama, parents: [await folderDrive()] });
+  const meta = JSON.stringify({ name: nama, parents: [await folderFoto(tanggal)] });
   const body = Buffer.concat([
     Buffer.from(`--${batas}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n`),
     Buffer.from(`--${batas}\r\nContent-Type: image/jpeg\r\n\r\n`),
@@ -184,7 +258,7 @@ function rapikanDraft(data: unknown, header: string[]): Draft {
   const obj = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
   const draft: Draft = {};
   for (const kolom of header) {
-    if (KOLOM_TANGGAL.test(kolom) || KOLOM_BUKTI.test(kolom)) continue;
+    if (!kolomDisusun(kolom)) continue;
     const v = obj[kolom];
     draft[kolom] = typeof v === "string" && v.trim() ? v.trim() : `[ISI: ${kolom}]`;
   }
@@ -205,11 +279,8 @@ function teksDraft(tanggal: string, draft: Draft): string {
   ].join("\n");
 }
 
-async function buatDraft(tanggal: string): Promise<string | undefined> {
-  const jejak = bacaJejak(tanggal);
-  if (!adaBahan(tanggal, jejak)) return undefined;
-  const header = await bacaHeader();
-  const kolomIsi = header.filter((k) => !KOLOM_TANGGAL.test(k) && !KOLOM_BUKTI.test(k));
+async function susunIsi(tanggal: string, header: string[]): Promise<Draft> {
+  const kolomIsi = header.filter(kolomDisusun);
   const data = await completeJson(
     "logbook",
     [
@@ -219,11 +290,16 @@ async function buatDraft(tanggal: string): Promise<string | undefined> {
 Detail proyek TK tidak boleh disebut selain "kerja di proyek TK".
 Balas HANYA JSON objek dengan kunci persis: ${JSON.stringify(kolomIsi)}. Semua nilai string.`,
       },
-      { role: "user", content: bahanTeks(tanggal, jejak) },
+      { role: "user", content: bahanTeks(tanggal, bacaJejak(tanggal)) },
     ],
-    "menyusun draft logbook",
+    "menyusun logbook",
   );
-  const draft = rapikanDraft(data, header);
+  return rapikanDraft(data, header);
+}
+
+async function buatDraft(tanggal: string): Promise<string | undefined> {
+  if (!adaBahan(tanggal, bacaJejak(tanggal))) return undefined;
+  const draft = await susunIsi(tanggal, await bacaHeader());
   q.simpanDraft.run(tanggal, JSON.stringify(draft), "draft");
   tunggu("logbook", { tanggal }, DRAFT_BERLAKU_MS);
   return teksDraft(tanggal, draft);
@@ -232,30 +308,57 @@ Balas HANYA JSON objek dengan kunci persis: ${JSON.stringify(kolomIsi)}. Semua n
 export async function terimaJejak(data: unknown, sumber: "laptop" | "github"): Promise<string> {
   const jejak = validasiJejak(data);
   if (!jejak) throw new Error("jejak tidak valid");
-  if (bacaDraft(jejak.tanggal)?.status === "ditulis") return "sudah ditulis";
   const simpan: JejakDenganSumber = { ...jejak, sumber };
   q.simpanJejak.run(jejak.tanggal, sumber, JSON.stringify(simpan));
+  const langsung = await tulisLangsung(jejak.tanggal);
+  if (langsung) {
+    await kirimPemilik(`Logbook ${tanggalPanjang(jejak.tanggal)} diperbarui dengan jejak kerja (${sumber}).\n${langsung}`);
+    return "ditulis langsung";
+  }
+  if (bacaDraft(jejak.tanggal)?.status === "ditulis") return "sudah ditulis";
   const teks = await buatDraft(jejak.tanggal);
   if (teks) await kirimPemilik(teks);
   return teks ? "draft dikirim" : "tidak ada bahan";
 }
 
-export function catatKegiatan(teks: string): string | undefined {
-  if (!CATATAN.test(teks)) return undefined;
+export async function catatKegiatan(teks: string): Promise<string | undefined> {
+  if (!catatanLogbook(teks)) return undefined;
   const tanggal = tanggalWIB();
   q.tambahCatatan.run(tanggal, teks.slice(0, 1000));
-  return `Dicatat untuk logbook ${labelTanggal(tanggal)}. /logbook batal untuk menghapus.`;
+  return `Dicatat untuk logbook ${labelTanggal(tanggal)}. /logbook batal untuk menghapus.${await tulisSesudahUbah(tanggal)}`;
 }
 
-export function simpanFoto(data: Uint8Array, keterangan: string): string {
+export async function simpanFoto(daftar: Uint8Array[], keterangan: string): Promise<string> {
   const tanggal = tanggalWIB();
   const dir = join(config.dataDir, "logbook", tanggal);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const path = join(dir, `${Date.now()}.jpg`);
-  writeFileSync(path, data, { mode: 0o600 });
-  q.tambahFoto.run(tanggal, path, keterangan.slice(0, 300));
+  const baru = daftar.map((data, i) => {
+    const path = join(dir, `${Date.now()}-${i}.jpg`);
+    writeFileSync(path, data, { mode: 0o600 });
+    return { path, id: Number(q.tambahFoto.run(tanggal, path, keterangan.slice(0, 300)).lastInsertRowid) };
+  });
   if (keterangan.trim()) q.tambahCatatan.run(tanggal, `(foto) ${keterangan.slice(0, 1000)}`);
-  return `Foto bukti disimpan untuk logbook ${labelTanggal(tanggal)}.`;
+  const disimpan = `${baru.length > 1 ? `${baru.length} foto` : "Foto"} bukti disimpan untuk logbook ${labelTanggal(tanggal)}.`;
+  if (!googleSiap()) return disimpan;
+
+  // Gagal unggah tidak apa-apa: drive_link tetap kosong dan diunggah ulang saat logbook ditulis.
+  try {
+    const nama: string[] = [];
+    const urutanAwal = q.foto.all(tanggal).length - baru.length;
+    await sambil("logbook", "mengunggah foto", async () => {
+      for (const [i, f] of baru.entries()) {
+        const n = namaFoto(tanggal, urutanAwal + i + 1, topikFoto(tanggal, keterangan));
+        q.setLinkFoto.run(await unggahFoto(f.path, n, tanggal), f.id);
+        nama.push(n);
+      }
+    });
+    const folder = `https://drive.google.com/drive/folders/${await folderFoto(tanggal)}`;
+    const tulis = await tulisSesudahUbah(tanggal, Boolean(keterangan.trim()));
+    return `${disimpan}\nDi Drive:\n${nama.map((n) => `- ${n}`).join("\n")}\n${folder}${tulis}`;
+  } catch (err) {
+    console.error(err);
+    return `${disimpan} Unggah ke Drive gagal, nanti dicoba lagi saat logbook ditulis.`;
+  }
 }
 
 export async function koreksiDraft(teks: string): Promise<string | undefined> {
@@ -282,32 +385,122 @@ Balas HANYA JSON dengan kunci yang sama persis.`,
   return teksDraft(pending.tanggal, draft);
 }
 
-async function tulisKeSheet(tanggal: string): Promise<string> {
-  const d = bacaDraft(tanggal);
-  if (!d) return "Draft tidak ditemukan.";
-  if (d.status === "ditulis") return "Logbook tanggal itu sudah ditulis.";
-  const header = await bacaHeader();
-
+async function linkFoto(tanggal: string): Promise<string[]> {
   const link: string[] = [];
-  for (const f of q.foto.all(tanggal)) {
+  for (const [i, f] of q.foto.all(tanggal).entries()) {
     let l = f.drive_link ? String(f.drive_link) : "";
     if (!l) {
-      l = await unggahFoto(String(f.path), `logbook-${tanggal}-${f.id}.jpg`);
+      l = await unggahFoto(String(f.path), namaFoto(tanggal, i + 1, topikFoto(tanggal, String(f.keterangan))), tanggal);
       q.setLinkFoto.run(l, Number(f.id));
     }
     link.push(l);
   }
-  for (const c of bacaJejak(tanggal)?.commit ?? []) if (c.link) link.push(c.link);
+  return link;
+}
 
-  const baris = header.map((k) => {
-    if (KOLOM_TANGGAL.test(k)) return tanggal;
-    if (KOLOM_BUKTI.test(k)) return link.join("\n");
-    return d.isi[k] ?? "";
+// Kolom kegiatan yang isinya diketik sendiri di Sheet (bukan tulisan bot terakhir), jadi tidak boleh ditimpa.
+function selDiisiSendiri(isi: string[][], header: string[], baris: number, tanggal: string): string[] {
+  const tulisanBot = JSON.parse(getKv(`logbook_sheet_${tanggal}`) ?? "{}") as Draft;
+  return header.filter((k, kol) => {
+    const v = (isi[baris]?.[kol] ?? "").trim();
+    return kolomDisusun(k) && v !== "" && v !== (tulisanBot[k] ?? "").trim();
   });
-  await tambahBaris(baris);
-  q.simpanDraft.run(tanggal, JSON.stringify(d.isi), "ditulis");
+}
+
+// Tulis langsung: tiap ada catatan, foto, atau jejak baru, kolom kegiatan di baris tanggal itu disusun ulang
+// dari semua bahan hari itu lalu ditulis. Tanpa draft dan "oke". undefined kalau Sheet belum diatur atau
+// tanggalnya tidak ada di Sheet (alur draft dipakai sebagai gantinya). susun=false hanya mengisi Dokumentasi.
+async function tulisLangsung(tanggal: string, susun = true): Promise<string | undefined> {
+  if (!googleSiap() || !process.env.LOGBOOK_SHEET_ID) return undefined;
+  const isi = await bacaIsiSheet();
+  const header = (isi[0] ?? []).map((h) => h.trim());
+  const posisi = cariBaris(isi, tanggal);
+  if (!posisi) return undefined;
+
+  const ubah: { range: string; values: string[][] }[] = [];
+  const pesan: string[] = [];
+  const terisi = selDiisiSendiri(isi, header, posisi.baris, tanggal);
+  if (susun && terisi.length) {
+    pesan.push(`Kolom ${terisi.join(", ")} untuk ${tanggalPanjang(tanggal)} sudah kamu isi sendiri di Sheet, jadi tidak ditimpa.`);
+  } else if (susun) {
+    const kolom = header.filter(kolomDisusun);
+    const baru = adaBahan(tanggal, bacaJejak(tanggal))
+      ? await susunIsi(tanggal, header)
+      : Object.fromEntries(kolom.map((k) => [k, ""]));
+    header.forEach((k, kol) => {
+      if (kolomDisusun(k)) ubah.push({ range: sel(kol, posisi.baris), values: [[baru[k] ?? ""]] });
+    });
+    setKv(`logbook_sheet_${tanggal}`, JSON.stringify(baru));
+    q.simpanDraft.run(tanggal, JSON.stringify(baru), "ditulis");
+    const teks = kolom.map((k) => baru[k]).filter(Boolean).join(" | ");
+    pesan.push(teks ? `Ditulis ke Sheet (${tanggalPanjang(tanggal)}): ${teks}` : `Kolom kegiatan ${tanggalPanjang(tanggal)} di Sheet dikosongkan.`);
+  }
+
+  const kBukti = header.findIndex((k) => KOLOM_BUKTI.test(k));
+  const kosongDok = kBukti >= 0 && !(isi[posisi.awalMinggu]?.[kBukti] ?? "").trim();
+  if (kosongDok && (await linkFoto(tanggal)).length > 0) {
+    ubah.push({ range: sel(kBukti, posisi.awalMinggu), values: [[`https://drive.google.com/drive/folders/${await folderFoto(tanggal)}`]] });
+    pesan.push("Kolom Dokumentasi minggu ini diisi link folder Drive.");
+  }
+  if (ubah.length) await ubahSel(ubah);
+  return pesan.length ? pesan.join("\n") : undefined;
+}
+
+// Dipakai setelah catatan atau foto masuk. Gagal menulis tidak membuat catatan hilang.
+async function tulisSesudahUbah(tanggal: string, susun = true): Promise<string> {
+  try {
+    const hasil = await sambil("logbook", "menulis ke Sheet", () => tulisLangsung(tanggal, susun));
+    return hasil ? `\n${hasil}` : "";
+  } catch (err) {
+    console.error(err);
+    return "\nGagal menulis ke Sheet. Catatan tetap tersimpan; coba lagi nanti dengan /logbook buat.";
+  }
+}
+
+async function tulisKeSheet(tanggal: string): Promise<string> {
+  const d = bacaDraft(tanggal);
+  if (!d) return "Draft tidak ditemukan.";
+  if (d.status === "ditulis") return "Logbook tanggal itu sudah ditulis.";
+  const isi = await bacaIsiSheet();
+  const header = (isi[0] ?? []).map((h) => h.trim());
+  if (!header.some(Boolean)) throw new Error("baris judul sheet logbook kosong");
+  const posisi = cariBaris(isi, tanggal);
+  const kosong = (baris: number, kolom: number) => !(isi[baris]?.[kolom] ?? "").trim();
+
+  const terisi = posisi ? selDiisiSendiri(isi, header, posisi.baris, tanggal) : [];
+  if (terisi.length) {
+    return `Kolom ${terisi.join(", ")} untuk ${tanggalPanjang(tanggal)} di Sheet sudah terisi, tidak ditimpa. Kosongkan dulu di Sheet, lalu kirim /logbook draft dan balas oke.`;
+  }
+
+  const fotoLink = await linkFoto(tanggal);
   const sisa = Object.values(d.isi).filter((v) => v.includes("[ISI:")).length;
-  return `Logbook ${labelTanggal(tanggal)} ditulis ke Sheet (${link.length} link bukti).${sisa ? ` Masih ada ${sisa} kolom [ISI: ...], lengkapi langsung di Sheet.` : ""}`;
+  const catatanSisa = sisa ? ` Masih ada ${sisa} kolom [ISI: ...], lengkapi langsung di Sheet.` : "";
+
+  if (!posisi) {
+    const commit = (bacaJejak(tanggal)?.commit ?? []).flatMap((c) => (c.link ? [c.link] : []));
+    await tambahBaris(
+      header.map((k) => {
+        if (KOLOM_TANGGAL.test(k)) return tanggalPanjang(tanggal);
+        if (KOLOM_BUKTI.test(k)) return [...fotoLink, ...commit].join("\n");
+        return kolomDisusun(k) ? (d.isi[k] ?? "") : "";
+      }),
+    );
+    q.simpanDraft.run(tanggal, JSON.stringify(d.isi), "ditulis");
+    return `Tanggal ${tanggalPanjang(tanggal)} tidak ada di Sheet, jadi logbook ditambahkan sebagai baris baru di bawah.${catatanSisa}`;
+  }
+
+  const ubah = header.flatMap((k, kol) => (kolomDisusun(k) ? [{ range: sel(kol, posisi.baris), values: [[d.isi[k] ?? ""]] }] : []));
+  // Dokumentasi di-merge per minggu: isinya link folder Drive "Minggu ke-N", diisi sekali saat masih kosong.
+  const kBukti = header.findIndex((k) => KOLOM_BUKTI.test(k));
+  const isiDokumentasi = kBukti >= 0 && fotoLink.length > 0 && kosong(posisi.awalMinggu, kBukti);
+  if (isiDokumentasi) {
+    const folder = `https://drive.google.com/drive/folders/${await folderFoto(tanggal)}`;
+    ubah.push({ range: sel(kBukti, posisi.awalMinggu), values: [[folder]] });
+  }
+  await ubahSel(ubah);
+  setKv(`logbook_sheet_${tanggal}`, JSON.stringify(d.isi));
+  q.simpanDraft.run(tanggal, JSON.stringify(d.isi), "ditulis");
+  return `Logbook ${tanggalPanjang(tanggal)} ditulis ke Sheet baris ${posisi.baris + 1}.${isiDokumentasi ? " Kolom Dokumentasi minggu ini diisi link folder Drive." : ""}${catatanSisa}`;
 }
 
 daftarKonfirmasi("logbook", {
@@ -319,7 +512,8 @@ export async function perintahLogbook(arg: string): Promise<string> {
   const hariIni = tanggalWIB();
   if (arg === "batal") {
     const r = q.hapusCatatanTerakhir.get(hariIni);
-    return r ? `Dihapus dari logbook: ${String(r.teks)}` : "Belum ada catatan logbook hari ini.";
+    if (!r) return "Belum ada catatan logbook hari ini.";
+    return `Dihapus dari logbook: ${String(r.teks)}${await tulisSesudahUbah(hariIni)}`;
   }
   if (arg === "draft") {
     const t = q.draftTerakhir.get();
@@ -333,7 +527,8 @@ export async function perintahLogbook(arg: string): Promise<string> {
   if (arg === "buat" || arg === "kemarin") {
     const tanggal = arg === "buat" ? hariIni : geserHari(hariIni, -1);
     if (!googleSiap()) return "Google belum disambungkan.";
-    return (await buatDraft(tanggal)) ?? "Belum ada bahan untuk tanggal itu.";
+    if (!adaBahan(tanggal, bacaJejak(tanggal))) return "Belum ada bahan untuk tanggal itu.";
+    return (await sambil("logbook", "menulis ke Sheet", () => tulisLangsung(tanggal))) ?? (await buatDraft(tanggal)) ?? "";
   }
   const catatan = teksCatatan(hariIni);
   const foto = q.foto.all(hariIni).length;
@@ -342,8 +537,8 @@ export async function perintahLogbook(arg: string): Promise<string> {
     ...catatan.map((c) => `- ${c}`),
     "",
     "/logbook batal - hapus catatan terakhir hari ini",
-    "/logbook buat - draft hari ini sekarang",
-    "/logbook kemarin - draft kemarin",
+    "/logbook buat - tulis ulang hari ini ke Sheet sekarang",
+    "/logbook kemarin - tulis ulang kemarin ke Sheet",
     "/logbook draft - munculkan lagi draft terakhir",
   ].join("\n");
 }
@@ -370,7 +565,7 @@ daftarTugas({
   async jalan() {
     if (!googleSiap() || !process.env.LOGBOOK_SHEET_ID) return;
     const kemarin = geserHari(tanggalWIB(), -1);
-    if (bacaJejak(kemarin) || bacaDraft(kemarin)) return;
+    if (bacaJejak(kemarin)) return;
     await sambil("logbook", "draft cadangan dari GitHub", async () => {
       const commit = await commitGithub(kemarin);
       const tk = commit.some((c) => /TK_TA8/i.test(c.repo));

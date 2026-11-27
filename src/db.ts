@@ -71,6 +71,14 @@ db.exec(`
     dinilai_ms INTEGER,
     dikirim_ms INTEGER
   );
+  CREATE TABLE IF NOT EXISTS token_pakai (
+    id INTEGER PRIMARY KEY,
+    waktu TEXT NOT NULL,
+    modul TEXT NOT NULL,
+    model TEXT NOT NULL,
+    token INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS token_pakai_waktu ON token_pakai (waktu);
 `);
 
 const kvGet = db.prepare("SELECT value FROM kv WHERE key = ?");

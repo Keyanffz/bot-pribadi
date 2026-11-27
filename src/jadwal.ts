@@ -1,7 +1,7 @@
 import { completeJson } from "./ai.ts";
 import { google, googleSiap } from "./google.ts";
 import { daftarKonfirmasi, tunggu } from "./konfirmasi.ts";
-import { mintaTambah } from "./niat-jadwal.ts";
+import { mintaBaca, mintaTambah } from "./niat.ts";
 import { awalHari, geserHari, hariKe, jamWIB, labelTanggal, tanggalWIB } from "./waktu.ts";
 
 const API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
@@ -60,16 +60,14 @@ function rentangDari(teks: string): { dari: string; sampai: string; judul: strin
     const senin = geserHari(hariIni, ((8 - hariKe(hariIni)) % 7) || 7);
     return { dari: hariIni, sampai: senin, judul: "Jadwal minggu ini" };
   }
-  if (/\blusa\b/.test(t)) return { dari: geserHari(hariIni, 2), sampai: geserHari(hariIni, 3), judul: "Jadwal lusa" };
-  if (/\bbesok\b/.test(t)) return { dari: geserHari(hariIni, 1), sampai: geserHari(hariIni, 2), judul: "Jadwal besok" };
+  if (/\b(lusa|lsa)\b/.test(t)) return { dari: geserHari(hariIni, 2), sampai: geserHari(hariIni, 3), judul: "Jadwal lusa" };
+  if (/\b(besok|bsk|besuk|bsok)\b/.test(t)) return { dari: geserHari(hariIni, 1), sampai: geserHari(hariIni, 2), judul: "Jadwal besok" };
   if (/\bhari ini\b/.test(t)) return { dari: hariIni, sampai: geserHari(hariIni, 1), judul: "Jadwal hari ini" };
   return undefined;
 }
 
-const TANYA_JADWAL = /\b(jadwal|agenda|acara|ada apa|kegiatan apa|deadline)\b/i;
-
 export async function bacaJadwal(teks: string, paksa = false): Promise<string | undefined> {
-  if (!paksa && !TANYA_JADWAL.test(teks)) return undefined;
+  if (!paksa && !mintaBaca(teks)) return undefined;
   const r = rentangDari(teks) ?? (paksa ? rentangDari("hari ini") : undefined);
   if (!r) return undefined;
   if (!googleSiap()) return BELUM_SIAP;

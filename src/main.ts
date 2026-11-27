@@ -1,3 +1,4 @@
+import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
 import { config, MODUL } from "./config.ts";
 import { handlePesan } from "./core.ts";
 import { setPengirim } from "./kirim.ts";
@@ -6,6 +7,10 @@ import "./markas-api.ts";
 import { mulaiServer } from "./server.ts";
 import { denyut } from "./status.ts";
 import { poll, send } from "./telegram.ts";
+
+// VPS tanpa IPv6: tiap alamat hanya diberi 250 ms (bawaan Node), jadi koneksi IPv4 yang sedikit lambat
+// ke Telegram/Google gagal ETIMEDOUT. 2 detik cukup longgar.
+setDefaultAutoSelectFamilyAttemptTimeout(2_000);
 
 setPengirim((teks) => send(config.ownerChatId, teks));
 
