@@ -18,6 +18,8 @@ command -v node >/dev/null && command -v npm >/dev/null || { echo "node/npm tida
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' || { echo "Butuh Node 24+." >&2; exit 1; }
 # 9router butuh ffmpeg untuk transkrip pesan suara (Codex Transcription).
 command -v ffmpeg >/dev/null || apt-get install -y --no-install-recommends ffmpeg
+# Radar mencari di X/Threads lewat Chromium versi headless (playwright-core memakai /usr/bin/chromium-headless-shell).
+command -v chromium-headless-shell >/dev/null || apt-get install -y --no-install-recommends chromium-headless-shell
 if ss -ltnH 'sport = :20128' | grep -v '127.0.0.1:20128' | grep -q .; then
   echo "Port 20128 sudah dipakai proses lain:" >&2; ss -ltnp 'sport = :20128' >&2; exit 1
 fi
@@ -171,8 +173,8 @@ WorkingDirectory=$DATA
 ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning $CODE/src/main.ts
 Restart=always
 RestartSec=10
-MemoryHigh=256M
-MemoryMax=384M
+MemoryHigh=768M
+MemoryMax=1G
 $HARDEN
 
 [Install]

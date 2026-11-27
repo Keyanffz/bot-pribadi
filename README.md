@@ -140,21 +140,35 @@ Foto bukti di Drive hanya bisa dibuka akunmu sendiri. Kalau dosen perlu membukan
 
 ## Radar
 
-Mencari promo/diskon langganan AI dan model AI gratis, untuk kamu sendiri. Jalan tiap 4 jam (00, 04, 08, 12, 16, 20 WIB). Sumber diatur di `config/radar.json` (atau `RADAR_CONFIG`):
+Mencari promo/diskon langganan AI dan model AI gratis, untuk kamu sendiri. Jalan terus di latar, satu putaran tiap `selangMenit` (bawaan 30 menit; ubah di config lalu restart bot). Sumber diatur di `config/radar.json` (atau `RADAR_CONFIG`):
 
 - OpenRouter `/api/v1/models`: snapshot disimpan, lalu dibandingkan dengan putaran sebelumnya. Model yang baru gratis (harga prompt dan completion 0) dan model yang turun harga dicatat tanpa AI. Putaran pertama hanya menyimpan snapshot.
 - Hacker News lewat Algolia API, dengan kueri dan minimal poin di config.
 - Reddit lewat API resmi OAuth (app-only). Reddit menolak JSON dan RSS tanpa login dari laptop maupun VPS (403/429), jadi Reddit hanya jalan kalau `REDDIT_CLIENT_ID` dan `REDDIT_CLIENT_SECRET` diisi (buat app tipe "script" di reddit.com/prefs/apps). Tanpa itu dilewati.
+- Berita lewat RSS pencarian Google News (kueri `berita.id` dengan lokal Indonesia, `berita.en` dengan lokal US, dibatasi 1 hari terakhir) dan Bing News (`berita.en`). Nama penerbit ikut jadi sumber, misalnya `Kompas (Google News)`. X dan Threads diambil lewat scraping, lihat poin berikut.
+- X dan Threads lewat Chromium versi headless (`playwright-core`, browser `/usr/bin/chromium-headless-shell` atau `CHROME_PATH`; gambar, video, dan font tidak dimuat) memakai sesi login akunmu sendiri. Kueri di `sosmed.x` dan `sosmed.threads`, jalan paling cepat tiap `sosmed.selangMenit` (bawaan 60) dengan jeda 3 detik antar-kueri. Ini scraping dan melanggar ToS X/Meta: akunmu bisa dibatasi atau di-suspend, jadi sebaiknya pakai akun cadangan. Tanpa file sesi, atau kalau cookie login (`auth_token` X, `sessionid` Threads) tidak ada, platform itu dilewati. Kalau sesi kedaluwarsa (halaman dialihkan ke login), bot mengabari sekali sehari lewat Telegram. Selector DOM X/Threads bisa berubah; kalau hasilnya tiba-tiba 0, cek `AMBIL_X`/`AMBIL_THREADS` di `src/radar-sosmed.ts`.
 - RSS/Atom blog dan changelog provider (Google AI, Google Developers, OpenAI, Hugging Face, GitHub Changelog). Anthropic tidak menyediakan RSS di `/news/rss.xml`.
 
-Jeda antarpanggilan 1,5 detik, User-Agent generik `radar-bot/1.0`, tanpa browser headless dan tanpa scraping. Duplikat dibuang berdasarkan URL (tabel `radar_item`). Item baru (maksimal 60 per putaran) dinilai AI dalam batch 25 (key `bot-radar`, model `AI_MODEL_RADAR`, bawaan `gpt`): skor relevansi 0–10, kategori (promo, model_gratis, rilis, lainnya), dan tanda curiga (phishing, jual/sharing akun, melanggar ToS).
+Semua sumber jalan bersamaan; jeda 1,5 detik hanya antar-panggilan ke host yang sama. Sumber atau kueri yang gagal dilewati tanpa menggagalkan yang lain. Item diambil dari 24 jam terakhir (bukan sejak putaran terakhir, karena berita sering masuk indeks telat). Jeda per host, User-Agent generik `radar-bot/1.0`, tanpa browser headless dan tanpa scraping. Duplikat dibuang berdasarkan URL (tabel `radar_item`). Judul kembar dalam satu putaran (berita yang sama dari Google dan Bing) dibuang. Item baru (maksimal `maksItemPerPutaran`, bawaan 75) dinilai AI dalam batch 25 yang jalan bersamaan, beserta cuplikannya (key `bot-radar`, model `AI_MODEL_RADAR`, bawaan `gpt`): skor relevansi 0–10, kategori (promo, model_gratis, rilis, lainnya), dan tanda curiga (phishing, jual/sharing akun, melanggar ToS).
 
-- Skor 8 ke atas dan tidak curiga: langsung dikirim.
+- Skor 7 ke atas dan tidak curiga: langsung dikirim begitu ditemukan, lengkap dengan sumber dan link.
 - Ringkasan 19.00 WIB: item skor 5 ke atas dari 24 jam terakhir yang belum dikirim. Item curiga ditaruh terpisah dengan peringatan.
 - Brief pagi: 3 teratas dari 24 jam terakhir.
 - `/radar` menampilkan 10 teratas, `/radar cek` menjalankan satu putaran sekarang.
 
 Kalau 9router menolak model di `AI_MODEL_RADAR`, isi dengan nama combo atau model lain yang ada di dashboard.
+
+### Login X/Threads untuk Radar
+
+1. Di laptop: `node scripts/sosmed-login.ts`. Chrome biasa (tanpa kendali otomatis, dengan profil terpisah `data/sosmed-profil`) terbuka dengan tab login X dan Threads. Login sendiri di sana (lewat Google juga bisa), lalu tutup jendela Chrome-nya. Sesi disimpan ke `data/sosmed-sesi.json`. Profil dan file sesi setara password, jangan di-commit. Chrome yang dikendalikan Playwright ditolak login Google dan dibatasi X, karena itu login tidak lewat Playwright.
+2. Salin ke VPS dan restart bot:
+
+   ```bash
+   scp data/sosmed-sesi.json keyens@38.9.47.250:/tmp/sosmed-sesi.json
+   ssh -t keyens@38.9.47.250 'sudo install -o keybot -g keybot -m 600 /tmp/sosmed-sesi.json /var/lib/keybot/sosmed-sesi.json && rm /tmp/sosmed-sesi.json && sudo systemctl restart bot-pribadi'
+   ```
+
+Lokasi sesi di bot: `SOSMED_SESI`, bawaan `sosmed-sesi.json` di folder yang sama dengan `DB_PATH`. Bot memperbarui file itu sesudah tiap putaran supaya cookie tidak cepat kedaluwarsa. VPS butuh paket `chromium-headless-shell` dan batas RAM unit bot 1 GB; keduanya dipasang `vps-setup.sh`.
 
 ## Markas Bot 3D
 

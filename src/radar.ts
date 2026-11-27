@@ -7,12 +7,13 @@ import { db, getKv, setKv } from "./db.ts";
 import { kirimPemilik } from "./kirim.ts";
 import { daftarTugas } from "./penjadwal.ts";
 import { bandingkan, dariApi, type ModelOR } from "./radar-openrouter.ts";
+import { dariSosmed } from "./radar-sosmed.ts";
 import { lapor, sambil } from "./status.ts";
 import { menitWIB, tanggalWIB } from "./waktu.ts";
 
 const UA = "radar-bot/1.0";
 const BATCH_AI = 25;
-const SKOR_LANGSUNG = 8;
+const SKOR_LANGSUNG = 7;
 const SKOR_RINGKASAN = 5;
 const HARI_MS = 86_400_000;
 const KATEGORI = ["promo", "model_gratis", "rilis", "lainnya"];
@@ -22,9 +23,14 @@ type ConfigRadar = {
   hackerNews: { kueri: string[]; minPoin: number };
   reddit: string[];
   rss: { nama: string; url: string }[];
+  berita: { id: string[]; en: string[] };
+  sosmed: { x: string[]; threads: string[]; selangMenit: number };
+  selangMenit: number;
   jedaMs: number;
   maksItemPerPutaran: number;
 };
+
+const SELANG_MENIT = bacaConfig().selangMenit || 30;
 
 type Item = { url: string; judul: string; sumber: string; cuplikan?: string };
 
@@ -40,13 +46,13 @@ const q = {
   tandaiKirim: db.prepare("UPDATE radar_item SET dikirim_ms = ? WHERE url = ?"),
   belumDinilai: db.prepare("SELECT url, judul, sumber FROM radar_item WHERE dinilai_ms IS NULL ORDER BY ditemukan_ms DESC LIMIT ?"),
   langsung: db.prepare(
-    "SELECT url, judul, kategori, skor FROM radar_item WHERE dikirim_ms IS NULL AND curiga = 0 AND skor >= ? ORDER BY skor DESC",
+    "SELECT url, judul, sumber, kategori, skor FROM radar_item WHERE dikirim_ms IS NULL AND curiga = 0 AND skor >= ? ORDER BY skor DESC",
   ),
   ringkasan: db.prepare(
-    "SELECT url, judul, kategori, skor, curiga, alasan FROM radar_item WHERE dikirim_ms IS NULL AND skor >= ? AND dinilai_ms >= ? ORDER BY curiga, skor DESC LIMIT 25",
+    "SELECT url, judul, sumber, kategori, skor, curiga, alasan FROM radar_item WHERE dikirim_ms IS NULL AND skor >= ? AND dinilai_ms >= ? ORDER BY curiga, skor DESC LIMIT 25",
   ),
   teratas: db.prepare(
-    "SELECT url, judul, kategori, skor FROM radar_item WHERE curiga = 0 AND skor >= ? AND dinilai_ms >= ? ORDER BY skor DESC, dinilai_ms DESC LIMIT ?",
+    "SELECT url, judul, sumber, kategori, skor FROM radar_item WHERE curiga = 0 AND skor >= ? AND dinilai_ms >= ? ORDER BY skor DESC, dinilai_ms DESC LIMIT ?",
   ),
 };
 
@@ -69,17 +75,29 @@ function bersihkan(s: string): string {
     .trim();
 }
 
+// Link Bing News berupa apiclick.aspx dengan tid yang berganti tiap ambil; pakai url aslinya supaya duplikat terbuang.
+function linkAsli(link: string): string {
+  try {
+    const u = new URL(link);
+    return (u.hostname.endsWith("bing.com") && u.searchParams.get("url")) || link;
+  } catch {
+    return link;
+  }
+}
+
 export function parseFeed(xml: string, sumber: string, sejakMs: number): Item[] {
   const blok = xml.match(/<(item|entry)[\s>][\s\S]*?<\/\1>/g) ?? [];
   return blok.flatMap((b) => {
     const judul = bersihkan(/<title[^>]*>([\s\S]*?)<\/title>/.exec(b)?.[1] ?? "");
-    const link =
-      /<link[^>]*href="([^"]+)"/.exec(b)?.[1] ?? bersihkan(/<link[^>]*>([\s\S]*?)<\/link>/.exec(b)?.[1] ?? "");
+    const link = linkAsli(
+      /<link[^>]*href="([^"]+)"/.exec(b)?.[1] ?? bersihkan(/<link[^>]*>([\s\S]*?)<\/link>/.exec(b)?.[1] ?? ""),
+    );
     const tgl = /<(pubDate|published|updated|dc:date)>([\s\S]*?)<\/\1>/.exec(b)?.[2];
     const ms = tgl ? Date.parse(bersihkan(tgl)) : Number.NaN;
     const cuplikan = bersihkan(/<(description|summary|content)[^>]*>([\s\S]*?)<\/\1>/.exec(b)?.[2] ?? "").slice(0, 300);
+    const penerbit = bersihkan(/<(source|News:Source)[^>]*>([\s\S]*?)<\/\1>/.exec(b)?.[2] ?? "");
     if (!judul || !/^https?:\/\//.test(link) || (Number.isFinite(ms) && ms < sejakMs)) return [];
-    return [{ url: link, judul, sumber, cuplikan }];
+    return [{ url: link, judul, sumber: penerbit ? `${penerbit} (${sumber})` : sumber, cuplikan }];
   });
 }
 
@@ -164,28 +182,57 @@ async function dariReddit(c: ConfigRadar, sejakMs: number): Promise<Item[]> {
   return hasil;
 }
 
-async function dariRss(c: ConfigRadar, sejakMs: number): Promise<Item[]> {
+async function ambilFeed(url: string, nama: string, sejakMs: number): Promise<Item[]> {
+  const res = await fetch(url, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`${res.status} ${nama}`);
+  return parseFeed(await res.text(), nama, sejakMs).slice(0, 20);
+}
+
+const GOOGLE_NEWS = {
+  id: "hl=id&gl=ID&ceid=ID:id",
+  en: "hl=en-US&gl=US&ceid=US:en",
+};
+
+export function urlBerita(mesin: "Google News" | "Bing News", kueri: string, bahasa: "id" | "en"): string {
+  if (mesin === "Bing News") return `https://www.bing.com/news/search?${new URLSearchParams({ q: kueri, format: "rss" })}`;
+  return `https://news.google.com/rss/search?q=${encodeURIComponent(`${kueri} when:1d`)}&${GOOGLE_NEWS[bahasa]}`;
+}
+
+// Satu mesin = satu host, jadi kuerinya berurutan dengan jeda. Kueri yang gagal dilewati saja.
+async function dariBerita(c: ConfigRadar, sejakMs: number, mesin: "Google News" | "Bing News"): Promise<Item[]> {
   const hasil: Item[] = [];
-  for (const f of c.rss) {
-    const res = await fetch(f.url, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) throw new Error(`${res.status} ${f.nama}`);
-    hasil.push(...parseFeed(await res.text(), f.nama, sejakMs).slice(0, 20));
+  const kueri = mesin === "Bing News" ? c.berita.en.map((k) => [k, "en"] as const) : [
+    ...c.berita.id.map((k) => [k, "id"] as const),
+    ...c.berita.en.map((k) => [k, "en"] as const),
+  ];
+  for (const [k, bahasa] of kueri) {
+    try {
+      hasil.push(...(await ambilFeed(urlBerita(mesin, k, bahasa), mesin, sejakMs)));
+    } catch (err) {
+      console.error(`radar ${mesin} "${k}":`, err);
+    }
     await sleep(c.jedaMs);
   }
   return hasil;
 }
 
-async function nilaiDenganAI(items: { url: string; judul: string; sumber: string }[]): Promise<void> {
+async function nilaiDenganAI(items: { url: string; judul: string; sumber: string; cuplikan?: string }[]): Promise<void> {
   const data = await completeJson(
     "radar",
     [
       {
         role: "system",
         content: `Kamu penyaring kabar untuk satu orang: mahasiswa di Indonesia yang mencari promo/diskon langganan AI (ChatGPT, Claude, Gemini, Copilot, Cursor, dll.), model AI baru yang bisa dipakai gratis (free tier, API gratis), dan rilis AI penting.
+Item datang dari berita Indonesia dan luar negeri, postingan X/Threads, Hacker News, blog resmi, dan OpenRouter. Postingan X/Threads yang menjual/sharing akun premium, "patungan", joki, atau minta DM/transfer ditandai curiga. Berita AI umum (riset, pendanaan, opini, rilis tanpa akses gratis/murah) skornya rendah (0-4). Promo/trial/akses gratis yang sedang berlaku dan bisa dipakai dari Indonesia skornya tinggi.
 Untuk tiap item beri skor relevansi 0-10 (10 = bisa langsung dimanfaatkan gratis/murah), kategori salah satu ${JSON.stringify(KATEGORI)}, dan curiga=true kalau berbau phishing, jual/sharing akun, akun bajakan, atau melanggar ToS. alasan maksimal 12 kata.
 Balas HANYA JSON array: [{"i":0,"skor":7,"kategori":"promo","curiga":false,"alasan":"..."}]`,
       },
-      { role: "user", content: items.map((it, i) => `${i}. [${it.sumber}] ${it.judul} — ${it.url}`).join("\n") },
+      {
+        role: "user",
+        content: items
+          .map((it, i) => `${i}. [${it.sumber}] ${it.judul} — ${it.url}${it.cuplikan ? `\n   ${it.cuplikan.slice(0, 200)}` : ""}`)
+          .join("\n"),
+      },
     ],
     "menyaring temuan",
   );
@@ -206,39 +253,71 @@ Balas HANYA JSON array: [{"i":0,"skor":7,"kategori":"promo","curiga":false,"alas
   });
 }
 
-const baris = (r: Record<string, unknown>) => `• ${String(r.judul)} [${String(r.kategori)}, ${String(r.skor)}]\n  ${String(r.url).split("#")[0]}`;
+const baris = (r: Record<string, unknown>) =>
+  `• ${String(r.judul)} [${String(r.kategori)}, ${String(r.skor)}]\n  Sumber: ${String(r.sumber)}\n  ${String(r.url).split("#")[0]}`;
 
 export async function putaranRadar(): Promise<string> {
   const c = bacaConfig();
-  const sejak = Number(getKv("radar_terakhir_ms") ?? Date.now() - HARI_MS);
+  // Jendela tetap 24 jam, bukan sejak putaran terakhir: berita sering masuk indeks telat. Duplikat dibuang lewat URL.
+  const sejak = Date.now() - HARI_MS;
   const mulai = Date.now();
   const gagal: string[] = [];
-  const kumpulan: Item[] = [];
+  // Tiap sumber beda host, jadi semuanya jalan bersamaan.
   const sumber: [string, () => Promise<Item[]>][] = [
     ["OpenRouter", () => (c.openrouter ? dariOpenRouter() : Promise.resolve([]))],
     ["Hacker News", () => dariHackerNews(c, sejak)],
     ["Reddit", () => dariReddit(c, sejak)],
-    ["RSS", () => dariRss(c, sejak)],
+    ["Google News", () => dariBerita(c, sejak, "Google News")],
+    ["Bing News", () => dariBerita(c, sejak, "Bing News")],
+    [
+      "X/Threads",
+      async () => {
+        // Lebih jarang dari sumber lain supaya akun pemilik tidak terlihat seperti bot (selisih 1 menit untuk toleransi jadwal).
+        if (mulai - Number(getKv("radar_sosmed_ms") ?? 0) < (c.sosmed.selangMenit - 1) * 60_000) return [];
+        setKv("radar_sosmed_ms", String(mulai));
+        const r = await dariSosmed(c.sosmed, c.jedaMs * 2, sejak);
+        gagal.push(...r.gagal);
+        return r.hasil;
+      },
+    ],
+    ...c.rss.map((f): [string, () => Promise<Item[]>] => [f.nama, () => ambilFeed(f.url, f.nama, sejak)]),
   ];
-  for (const [nama, fn] of sumber) {
-    try {
-      kumpulan.push(...(await fn()));
-    } catch (err) {
-      console.error(`radar ${nama}:`, err);
+  const hasil = await Promise.allSettled(sumber.map(([, fn]) => fn()));
+  const kumpulan: Item[] = [];
+  hasil.forEach((h, i) => {
+    const nama = sumber[i]?.[0] ?? "?";
+    if (h.status === "fulfilled") kumpulan.push(...h.value);
+    else {
+      console.error(`radar ${nama}:`, h.reason);
       gagal.push(nama);
     }
-  }
+  });
+  // ponytail: judul kembar (berita yang sama dari Google & Bing) hanya dibuang dalam satu putaran, bukan lintas putaran.
+  const judulAda = new Set<string>();
+  const cuplikan = new Map<string, string>();
   for (const it of kumpulan) {
+    const kunci = it.judul.toLowerCase().replace(/\s+-\s+[^-]+$/, "").trim();
+    if (judulAda.has(kunci)) continue;
+    judulAda.add(kunci);
+    if (it.cuplikan) cuplikan.set(it.url, it.cuplikan);
     if (!q.ada.get(it.url)) q.tambah.run(it.url, it.judul.slice(0, 300), it.sumber, mulai);
   }
-  setKv("radar_terakhir_ms", String(mulai));
 
   const belum = q.belumDinilai.all(c.maksItemPerPutaran).map((r) => ({
     url: String(r.url),
     judul: String(r.judul),
     sumber: String(r.sumber),
+    cuplikan: cuplikan.get(String(r.url)),
   }));
-  for (let i = 0; i < belum.length; i += BATCH_AI) await nilaiDenganAI(belum.slice(i, i + BATCH_AI));
+  const batch: (typeof belum)[] = [];
+  for (let i = 0; i < belum.length; i += BATCH_AI) batch.push(belum.slice(i, i + BATCH_AI));
+  await Promise.all(batch.map(nilaiDenganAI));
+
+  const habis = gagal.filter((g) => g.includes("sesi habis"));
+  if (habis.length && getKv("radar_sesi_habis") !== tanggalWIB(mulai)) {
+    setKv("radar_sesi_habis", tanggalWIB(mulai));
+    await kirimPemilik(`Radar: ${habis.join(", ")}. Jalankan scripts/sosmed-login.ts di laptop, lalu salin sesinya ke VPS.`);
+  }
 
   const langsung = q.langsung.all(SKOR_LANGSUNG);
   if (langsung.length) {
@@ -273,7 +352,7 @@ daftarBagianBrief("Radar (3 teratas, 24 jam)", async () => teratasRadar(3) ?? " 
 daftarTugas({
   nama: "radar-putaran",
   modul: "radar",
-  periode: (now) => `${tanggalWIB(now)}-${Math.floor(menitWIB(now) / 240)}`,
+  periode: (now) => `${tanggalWIB(now)}-${Math.floor(menitWIB(now) / SELANG_MENIT)}`,
   async jalan() {
     const hasil = await sambil("radar", "mencari promo dan model gratis", putaranRadar);
     console.log(hasil);

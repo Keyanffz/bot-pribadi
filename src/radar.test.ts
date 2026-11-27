@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+process.env.TELEGRAM_TOKEN ??= "uji";
+process.env.TELEGRAM_OWNER_CHAT_ID ??= "1";
+process.env.DB_PATH = join(tmpdir(), `uji-radar-${process.pid}.sqlite`);
+const { parseFeed, urlBerita } = await import("./radar.ts");
+
+test("feed berita: penerbit jadi sumber, item lama dibuang", () => {
+  const xml = `<rss><channel>
+    <item><title>Promo Gemini - Kompas</title><link>https://news.google.com/a</link><pubDate>Sat, 28 Nov 2026 01:00:00 GMT</pubDate><source url="https://kompas.com">Kompas</source></item>
+    <item><title>Diskon AI</title><link>http://www.bing.com/news/apiclick.aspx?tid=1&amp;url=https%3a%2f%2fverge.com%2fb&amp;c=2</link><description>isi &amp; cuplikan</description><News:Source>The Verge</News:Source></item>
+    <item><title>Lama</title><link>https://x.com/c</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate></item>
+  </channel></rss>`;
+  const hasil = parseFeed(xml, "Google News", Date.parse("2026-11-27T00:00:00Z"));
+  assert.deepEqual(hasil.map((h) => h.sumber), ["Kompas (Google News)", "The Verge (Google News)"]);
+  assert.equal(hasil[1]?.cuplikan, "isi & cuplikan");
+  assert.equal(hasil[1]?.url, "https://verge.com/b");
+});
+
+test("url berita", () => {
+  assert.match(urlBerita("Google News", "promo Gemini", "id"), /q=promo%20Gemini%20when%3A1d&hl=id/);
+  assert.equal(urlBerita("Bing News", "a b", "en"), "https://www.bing.com/news/search?q=a+b&format=rss");
+});

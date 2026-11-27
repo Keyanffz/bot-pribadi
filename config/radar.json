@@ -1,17 +1,89 @@
 {
   "openrouter": true,
   "hackerNews": {
-    "kueri": ["free AI model", "free tier LLM", "AI subscription discount", "Gemini free", "Claude", "OpenRouter", "Copilot free"],
+    "kueri": [
+      "free AI model",
+      "free tier LLM",
+      "free API credits",
+      "AI subscription discount",
+      "Gemini free",
+      "Claude free",
+      "Copilot free",
+      "AI free for students"
+    ],
     "minPoin": 15
   },
-  "reddit": ["LocalLLaMA", "ClaudeAI", "OpenAI", "Bard", "ChatGPTPro"],
-  "rss": [
-    { "nama": "Google AI", "url": "https://blog.google/technology/ai/rss/" },
-    { "nama": "Google Developers", "url": "https://developers.googleblog.com/feeds/posts/default" },
-    { "nama": "OpenAI", "url": "https://openai.com/news/rss.xml" },
-    { "nama": "Hugging Face", "url": "https://huggingface.co/blog/feed.xml" },
-    { "nama": "GitHub Changelog", "url": "https://github.blog/changelog/feed/" }
+  "reddit": [
+    "LocalLLaMA",
+    "ClaudeAI",
+    "OpenAI",
+    "Bard",
+    "ChatGPTPro"
   ],
+  "berita": {
+    "id": [
+      "promo ChatGPT",
+      "promo Gemini",
+      "diskon langganan AI",
+      "AI gratis mahasiswa",
+      "Gemini Pro gratis",
+      "ChatGPT gratis",
+      "Claude Pro diskon",
+      "Copilot gratis"
+    ],
+    "en": [
+      "AI subscription discount",
+      "free AI model API",
+      "Gemini Pro free students",
+      "ChatGPT free offer",
+      "Claude Pro discount",
+      "free LLM API credits",
+      "Cursor free",
+      "Copilot free students"
+    ]
+  },
+  "sosmed": {
+    "x": [
+      "promo chatgpt plus",
+      "gemini pro gratis",
+      "diskon langganan AI",
+      "AI gratis mahasiswa",
+      "free AI credits",
+      "free LLM API",
+      "Claude Pro discount"
+    ],
+    "threads": [
+      "promo chatgpt",
+      "gemini pro gratis",
+      "diskon langganan AI",
+      "AI gratis mahasiswa",
+      "claude pro murah"
+    ],
+    "selangMenit": 60
+  },
+  "rss": [
+    {
+      "nama": "Google AI",
+      "url": "https://blog.google/technology/ai/rss/"
+    },
+    {
+      "nama": "Google Developers",
+      "url": "https://developers.googleblog.com/feeds/posts/default"
+    },
+    {
+      "nama": "OpenAI",
+      "url": "https://openai.com/news/rss.xml"
+    },
+    {
+      "nama": "Hugging Face",
+      "url": "https://huggingface.co/blog/feed.xml"
+    },
+    {
+      "nama": "GitHub Changelog",
+      "url": "https://github.blog/changelog/feed/"
+    }
+  ],
+  "selangMenit": 30,
   "jedaMs": 1500,
-  "maksItemPerPutaran": 60
+  "maksItemPerPutaran": 75
 }
