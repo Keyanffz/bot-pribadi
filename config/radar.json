@@ -9,7 +9,9 @@
       "Gemini free",
       "Claude free",
       "Copilot free",
-      "AI free for students"
+      "AI free for students",
+      "price cut API",
+      "cheaper LLM"
     ],
     "minPoin": 15
   },
@@ -29,7 +31,12 @@
       "Gemini Pro gratis",
       "ChatGPT gratis",
       "Claude Pro diskon",
-      "Copilot gratis"
+      "Copilot gratis",
+      "ChatGPT Plus murah",
+      "langganan AI murah",
+      "harga ChatGPT Go",
+      "Gemini AI Pro diskon",
+      "promo AI pelajar"
     ],
     "en": [
       "AI subscription discount",
@@ -39,7 +46,11 @@
       "Claude Pro discount",
       "free LLM API credits",
       "Cursor free",
-      "Copilot free students"
+      "Copilot free students",
+      "AI subscription deal",
+      "ChatGPT Plus price cut",
+      "cheap LLM API",
+      "AI pricing discount students"
     ]
   },
   "sosmed": {
@@ -50,14 +61,19 @@
       "AI gratis mahasiswa",
       "free AI credits",
       "free LLM API",
-      "Claude Pro discount"
+      "Claude Pro discount",
+      "chatgpt plus murah",
+      "diskon gemini pro",
+      "AI subscription deal"
     ],
     "threads": [
       "promo chatgpt",
       "gemini pro gratis",
       "diskon langganan AI",
       "AI gratis mahasiswa",
-      "claude pro murah"
+      "claude pro murah",
+      "chatgpt plus murah",
+      "langganan AI murah"
     ],
     "selangMenit": 60
   },

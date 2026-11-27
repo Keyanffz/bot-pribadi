@@ -222,9 +222,9 @@ async function nilaiDenganAI(items: { url: string; judul: string; sumber: string
     [
       {
         role: "system",
-        content: `Kamu penyaring kabar untuk satu orang: mahasiswa di Indonesia yang mencari promo/diskon langganan AI (ChatGPT, Claude, Gemini, Copilot, Cursor, dll.), model AI baru yang bisa dipakai gratis (free tier, API gratis), dan rilis AI penting.
-Item datang dari berita Indonesia dan luar negeri, postingan X/Threads, Hacker News, blog resmi, dan OpenRouter. Postingan X/Threads yang menjual/sharing akun premium, "patungan", joki, atau minta DM/transfer ditandai curiga. Berita AI umum (riset, pendanaan, opini, rilis tanpa akses gratis/murah) skornya rendah (0-4). Promo/trial/akses gratis yang sedang berlaku dan bisa dipakai dari Indonesia skornya tinggi.
-Untuk tiap item beri skor relevansi 0-10 (10 = bisa langsung dimanfaatkan gratis/murah), kategori salah satu ${JSON.stringify(KATEGORI)}, dan curiga=true kalau berbau phishing, jual/sharing akun, akun bajakan, atau melanggar ToS. alasan maksimal 12 kata.
+        content: `Kamu penyaring kabar untuk satu orang: mahasiswa di Indonesia yang mencari cara memakai AI (ChatGPT, Claude, Gemini, Copilot, Cursor, API model, dll.) secara gratis ATAU lebih murah: promo, diskon, harga khusus pelajar/regional, paket murah resmi, trial, kredit API gratis, free tier, model gratis, dan penurunan harga. Harga murah/diskon sama pentingnya dengan gratis.
+Item datang dari berita Indonesia dan luar negeri, postingan X/Threads, Hacker News, blog resmi, dan OpenRouter. Postingan X/Threads yang menjual/sharing akun premium, "patungan", joki, atau minta DM/transfer ditandai curiga. Berita AI umum (riset, pendanaan, opini, rilis tanpa akses gratis/murah) skornya rendah (0-4). Promo, diskon, harga murah resmi, trial, atau akses gratis yang sedang berlaku dan bisa dipakai dari Indonesia skornya tinggi (7-10), makin tinggi kalau potongannya besar.
+Untuk tiap item beri skor relevansi 0-10 (10 = bisa langsung dimanfaatkan gratis atau dengan harga jauh lebih murah dari biasanya), kategori salah satu ${JSON.stringify(KATEGORI)}, dan curiga=true kalau berbau phishing, jual/sharing akun, akun bajakan, atau melanggar ToS. alasan maksimal 12 kata.
 Balas HANYA JSON array: [{"i":0,"skor":7,"kategori":"promo","curiga":false,"alasan":"..."}]`,
       },
       {
