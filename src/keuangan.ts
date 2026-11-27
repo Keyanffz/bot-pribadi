@@ -1,6 +1,5 @@
 import { completeJson } from "./ai.ts";
 import { db } from "./db.ts";
-import { banyakNominal } from "./niat.ts";
 import { KATEGORI_KELUAR, KATEGORI_MASUK, mungkinUang, parseUang, type Transaksi } from "./parse-uang.ts";
 
 const BIAYA_OJOL = ["bensin", "motor"];
@@ -30,10 +29,10 @@ function teksTransaksi(t: Transaksi): string {
 }
 
 const PROMPT_AI = `Kamu mengurai catatan keuangan berbahasa Indonesia. Balas HANYA JSON tanpa teks lain.
-Kalau pesan adalah satu catatan pemasukan atau pengeluaran dengan jumlah uang jelas:
-{"jenis":"masuk"|"keluar","jumlah":<rupiah, bilangan bulat>,"kategori":"<kategori>","keterangan":"<2-5 kata>"}
+Pesan bisa berisi satu atau beberapa catatan pemasukan/pengeluaran (sering dari pesan suara, angka ditulis dengan kata):
+{"transaksi":[{"jenis":"masuk"|"keluar","jumlah":<rupiah, bilangan bulat>,"kategori":"<kategori>","keterangan":"<2-5 kata>"}, ...]}
 Kategori masuk: ${Object.keys(KATEGORI_MASUK).join(", ")}. Kategori keluar: ${Object.keys(KATEGORI_KELUAR).join(", ")}, lainnya.
-Kalau bukan catatan keuangan, jumlahnya tidak jelas, atau ada lebih dari satu transaksi: {"transaksi":null}`;
+Masukkan hanya transaksi yang jumlahnya jelas. Kalau bukan catatan keuangan atau tidak ada jumlah yang jelas: {"transaksi":[]}`;
 
 function validasi(data: unknown): Transaksi | undefined {
   if (typeof data !== "object" || data === null) return undefined;
@@ -46,7 +45,7 @@ function validasi(data: unknown): Transaksi | undefined {
   return { jenis, jumlah, kategori: kat, keterangan: keterangan.trim().slice(0, 80) };
 }
 
-async function uraiDenganAI(teks: string): Promise<Transaksi | undefined> {
+async function uraiDenganAI(teks: string): Promise<Transaksi[]> {
   const data = await completeJson(
     "keuangan",
     [
@@ -55,21 +54,23 @@ async function uraiDenganAI(teks: string): Promise<Transaksi | undefined> {
     ],
     "mengurai catatan",
   );
-  return validasi(data);
+  return bacaDaftar(data);
+}
+
+// Jawaban AI {"transaksi":[...]} -> transaksi yang valid saja.
+export function bacaDaftar(data: unknown): Transaksi[] {
+  const daftar = (data as { transaksi?: unknown } | undefined)?.transaksi;
+  // ponytail: maks 10 per pesan, cukup untuk curhat pengeluaran sehari.
+  return Array.isArray(daftar) ? daftar.slice(0, 10).map(validasi).filter((t) => t !== undefined) : [];
 }
 
 export async function catat(teks: string): Promise<string | undefined> {
-  let t = parseUang(teks);
-  let sumber: "parser" | "ai" = "parser";
-  if (!t && mungkinUang(teks)) {
-    if (banyakNominal(teks))
-      return 'Satu pesan untuk satu transaksi ya. Kirim terpisah, misalnya "makan siang 15rb" lalu "es teh 5rb".';
-    t = await uraiDenganAI(teks);
-    sumber = "ai";
-  }
-  if (!t) return undefined;
-  insert.run(t.jenis, t.jumlah, t.kategori, t.keterangan, sumber);
-  return `Dicatat: ${teksTransaksi(t)}.\n/batal untuk menghapus.`;
+  const t = parseUang(teks);
+  const daftar = t ? [t] : mungkinUang(teks) ? await uraiDenganAI(teks) : [];
+  if (daftar.length === 0) return undefined;
+  for (const x of daftar) insert.run(x.jenis, x.jumlah, x.kategori, x.keterangan, t ? "parser" : "ai");
+  if (daftar.length === 1) return `Dicatat: ${teksTransaksi(daftar[0]!)}.\n/batal untuk menghapus.`;
+  return `Dicatat ${daftar.length} transaksi:\n${daftar.map((x) => `• ${teksTransaksi(x)}`).join("\n")}\n/batal menghapus satu per satu dari yang terakhir.`;
 }
 
 export function batal(): string {

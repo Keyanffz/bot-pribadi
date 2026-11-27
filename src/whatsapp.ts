@@ -5,7 +5,7 @@ import { kirimPemilik } from "./kirim.ts";
 import { lapor } from "./status.ts";
 import { bukaSoket, jidNomor } from "./wa-soket.ts";
 
-type Penangan = (pesan: { teks: string; foto?: Uint8Array[] }) => Promise<string>;
+type Penangan = (pesan: import("./core.ts").Masukan) => Promise<string>;
 
 const JEDA_MIN_MS = 1500;
 const JEDA_ACAK_MS = 1500;
@@ -45,9 +45,10 @@ async function terima(msg: WAMessage, penangan: Penangan): Promise<void> {
   const m = msg.message;
   const teks = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? "";
   const foto = m.imageMessage ? new Uint8Array(await downloadMediaMessage(msg, "buffer", {})) : undefined;
-  if (!teks && !foto) return;
+  const suara = m.audioMessage ? new Uint8Array(await downloadMediaMessage(msg, "buffer", {})) : undefined;
+  if (!teks && !foto && !suara) return;
   lapor("whatsapp", "kerja", "memproses pesan");
-  const balasan = await penangan({ teks, foto: foto ? [foto] : undefined });
+  const balasan = await penangan({ teks, foto: foto ? [foto] : undefined, suara: suara && { data: suara, nama: "suara.ogg" } });
   await kirim(msg.key.remoteJid, balasan);
   lapor("whatsapp", "nganggur", "tersambung");
 }

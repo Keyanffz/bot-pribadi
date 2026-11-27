@@ -1,4 +1,4 @@
-import { BatasTokenError } from "./ai.ts";
+import { BatasTokenError, transkrip } from "./ai.ts";
 import { buatBrief } from "./brief.ts";
 import { chat, simpanRiwayat } from "./chat.ts";
 import { db } from "./db.ts";
@@ -109,7 +109,7 @@ async function jawab(input: string): Promise<string> {
 }
 
 // foto berisi lebih dari satu untuk album Telegram, supaya dibalas sekali.
-export type Masukan = { teks: string; foto?: Uint8Array[] };
+export type Masukan = { teks: string; foto?: Uint8Array[]; suara?: { data: Uint8Array; nama: string } };
 
 export async function handleText(text: string): Promise<string> {
   return handlePesan({ teks: text });
@@ -127,6 +127,19 @@ async function proses(pesan: Masukan): Promise<string> {
 }
 
 export async function handlePesan(pesan: Masukan): Promise<string> {
+  if (pesan.suara) {
+    let teks: string;
+    try {
+      teks = await transkrip(pesan.suara.data, pesan.suara.nama);
+    } catch (err) {
+      console.error(err);
+      if (String(err).includes("exceeds 120 seconds")) return "Pesan suaranya kepanjangan, maksimal 2 menit. Pecah jadi beberapa ya.";
+      return "Maaf, pesan suaranya gagal kubaca. Coba kirim lagi atau ketik saja.";
+    }
+    if (!teks) return "Pesan suaranya tidak terdengar jelas. Coba ulangi ya.";
+    // Transkrip ditampilkan supaya salah dengar (mis. nominal uang) langsung kelihatan.
+    return `🎤 "${teks}"\n\n${await handlePesan({ teks })}`;
+  }
   const balasan = await proses(pesan);
   simpanRiwayat(pesan.foto?.length ? `[kirim ${pesan.foto.length} foto] ${pesan.teks.trim()}` : pesan.teks.trim(), balasan);
   return balasan;

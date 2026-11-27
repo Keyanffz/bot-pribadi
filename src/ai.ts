@@ -44,6 +44,29 @@ export async function complete(modul: string, messages: ChatMessage[], aktivitas
   }
 }
 
+// Pesan suara -> teks lewat /audio/transcriptions 9router (bawaan: Codex Transcription, ikut login Codex).
+export async function transkrip(audio: Uint8Array, namaFile = "suara.ogg"): Promise<string> {
+  lapor("chat", "kerja", "mendengarkan pesan suara");
+  try {
+    const form = new FormData();
+    form.append("model", aiModel("suara"));
+    form.append("file", new Blob([audio as Uint8Array<ArrayBuffer>]), namaFile);
+    const res = await fetch(`${config.aiBaseUrl}/audio/transcriptions`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${aiKey("chat")}` },
+      body: form,
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (!res.ok) throw new Error(`9router transkrip ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const data = (await res.json()) as { text?: string };
+    lapor("chat", "nganggur");
+    return data.text?.trim() ?? "";
+  } catch (err) {
+    lapor("chat", "error", "gagal transkrip suara");
+    throw err;
+  }
+}
+
 export async function completeJson(modul: string, messages: ChatMessage[], aktivitas?: string): Promise<unknown> {
   const jawaban = await complete(modul, messages, aktivitas);
   const isi = jawaban.replace(/^\s*```(?:json)?/, "").replace(/```\s*$/, "").trim();

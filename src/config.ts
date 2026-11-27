@@ -23,6 +23,7 @@ const BATAS_TOKEN_BAWAAN: Record<string, number> = {
 
 const MODEL_BAWAAN: Record<string, string> = {
   radar: "gpt",
+  suara: "cx/transcribe",
 };
 
 export const config = {

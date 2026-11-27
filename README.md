@@ -1,6 +1,6 @@
 # bot-pribadi
 
-Bot pribadi di Telegram (dan WhatsApp sebagai saluran kedua). Semua panggilan AI lewat 9router di `127.0.0.1:20128`. Model yang dipakai adalah combo `gpt` di 9router (model GPT lewat provider Codex), diatur lewat `AI_MODEL` dan `AI_MODEL_RADAR`.
+Bot pribadi di Telegram (dan WhatsApp sebagai saluran kedua). Semua panggilan AI lewat 9router di `127.0.0.1:20128`. Model yang dipakai adalah combo `gpt` di 9router (model GPT lewat provider Codex), diatur lewat `AI_MODEL` dan `AI_MODEL_RADAR`. Pesan suara (voice note Telegram/WA) ditranskrip lewat `/v1/audio/transcriptions` 9router dengan model `cx/transcribe` (Codex Transcription, ikut login Codex; ganti lewat `AI_MODEL_SUARA`), memakai key `AI_KEY_CHAT`. Transkripnya diproses seperti pesan teks biasa dan ditampilkan di awal balasan.
 
 Node 24, TypeScript dijalankan langsung oleh Node (type stripping, tanpa build), SQLite bawaan Node (`node:sqlite`). Satu-satunya dependency runtime adalah `baileys` (WhatsApp), dan hanya dimuat kalau `WA_AKTIF=1`.
 
@@ -10,7 +10,7 @@ Node 24, TypeScript dijalankan langsung oleh Node (type stripping, tanpa build),
 |---|---|
 | `src/main.ts` | titik masuk: Telegram, server lokal, penjadwal tiap menit, WA (opsional) |
 | `src/core.ts` | logika inti, tidak tahu saluran apa yang dipakai (`handlePesan`) |
-| `src/telegram.ts` | saluran Telegram (long polling, hanya chat ID pemilik, teks dan foto) |
+| `src/telegram.ts` | saluran Telegram (long polling, hanya chat ID pemilik, teks, foto, dan pesan suara) |
 | `src/whatsapp.ts`, `src/wa-soket.ts` | saluran WhatsApp (Baileys), hanya nomor pemilik |
 | `src/chat.ts` | modul chat AI, riwayat 20 pesan terakhir (semua pesan dan balasan bot, bercap waktu), bisa melihat jadwal 14 hari ke depan dan catatan logbook hari ini |
 | `src/parse-uang.ts`, `src/keuangan.ts` | catatan keuangan, `/rekap`, `/batal` |

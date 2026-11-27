@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { banyakNominal, catatanLogbook, mintaBaca, mintaTambah, perintahBebas } from "./niat.ts";
+import { catatanLogbook, mintaBaca, mintaTambah, perintahBebas } from "./niat.ts";
 import { parseUang } from "./parse-uang.ts";
 
 // Urutan sama dengan core.ts (tanpa AI): perintah bebas, tambah jadwal, uang, logbook, baca jadwal.
@@ -73,8 +73,6 @@ test("rute pesan gaya chat", () => {
   assert.deepEqual(salah, []);
 });
 
-test("rekap bulan dan nominal ganda", () => {
+test("rekap bulan", () => {
   assert.deepEqual(perintahBebas("rekap bulan ini"), { perintah: "rekap", periode: "bulan" });
-  assert.equal(banyakNominal("makan siang 15rb sama es teh 5rb"), true);
-  assert.equal(banyakNominal("bensin 20rb"), false);
 });

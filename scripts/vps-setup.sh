@@ -16,6 +16,8 @@ DEPLOYER=${SUDO_USER:-}
 [[ -n $DEPLOYER && $DEPLOYER != root ]] || { echo "Jalankan lewat sudo dari user biasa (mis. keyens)." >&2; exit 1; }
 command -v node >/dev/null && command -v npm >/dev/null || { echo "node/npm tidak ada." >&2; exit 1; }
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' || { echo "Butuh Node 24+." >&2; exit 1; }
+# 9router butuh ffmpeg untuk transkrip pesan suara (Codex Transcription).
+command -v ffmpeg >/dev/null || apt-get install -y --no-install-recommends ffmpeg
 if ss -ltnH 'sport = :20128' | grep -v '127.0.0.1:20128' | grep -q .; then
   echo "Port 20128 sudah dipakai proses lain:" >&2; ss -ltnp 'sport = :20128' >&2; exit 1
 fi

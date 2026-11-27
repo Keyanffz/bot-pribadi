@@ -11,12 +11,14 @@ type Update = {
     caption?: string;
     photo?: { file_id: string; file_size?: number }[];
     media_group_id?: string;
+    voice?: { file_id: string };
+    audio?: { file_id: string; file_name?: string };
   };
 };
 
 type Msg = NonNullable<Update["message"]>;
 
-export type Pesan = { teks: string; foto?: Uint8Array[] };
+export type Pesan = { teks: string; foto?: Uint8Array[]; suara?: { data: Uint8Array; nama: string } };
 
 type ApiResponse<T> = { ok: boolean; result: T; description?: string };
 
@@ -40,13 +42,13 @@ export async function send(chatId: number, text: string): Promise<void> {
   }
 }
 
-async function unduhFoto(fileId: string): Promise<Uint8Array> {
+async function unduh(fileId: string): Promise<Uint8Array> {
   const file = await call<{ file_path?: string }>("getFile", { file_id: fileId });
   if (!file.file_path) throw new Error("Telegram getFile tanpa file_path");
   const res = await fetch(`https://api.telegram.org/file/bot${config.telegramToken}/${file.file_path}`, {
     signal: AbortSignal.timeout(60_000),
   });
-  if (!res.ok) throw new Error(`Telegram unduh foto ${res.status}`);
+  if (!res.ok) throw new Error(`Telegram unduh file ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }
 
@@ -98,7 +100,8 @@ export async function poll(onPesan: (pesan: Pesan) => Promise<string>): Promise<
       }
       const foto = msgs.flatMap((m) => m.photo?.slice(-1) ?? []);
       const teks = msgs.map((m) => m.text ?? m.caption ?? "").find(Boolean) ?? "";
-      if (!teks && foto.length === 0) continue;
+      const suara = msg.voice ?? msg.audio;
+      if (!teks && foto.length === 0 && !suara) continue;
 
       lapor("telegram", "kerja", "memproses pesan");
       call("sendChatAction", { chat_id: msg.chat.id, action: "typing" }).catch(() => {});
@@ -106,7 +109,8 @@ export async function poll(onPesan: (pesan: Pesan) => Promise<string>): Promise<
       try {
         reply = await onPesan({
           teks,
-          foto: foto.length ? await Promise.all(foto.map((f) => unduhFoto(f.file_id))) : undefined,
+          foto: foto.length ? await Promise.all(foto.map((f) => unduh(f.file_id))) : undefined,
+          suara: suara && { data: await unduh(suara.file_id), nama: msg.audio?.file_name ?? "suara.ogg" },
         });
       } catch (err) {
         console.error(err);

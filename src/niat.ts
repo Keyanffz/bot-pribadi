@@ -50,9 +50,3 @@ export function perintahBebas(teks: string): PerintahBebas | undefined {
   if (BATAL.test(teks)) return { perintah: "batal" };
   return undefined;
 }
-
-const NOMINAL = /\d+(?:[.,]\d+)*\s*(rb|ribu|rebu|k|jt|juta)\b|\brp\.?\s*\d/gi;
-
-export function banyakNominal(teks: string): boolean {
-  return (teks.match(NOMINAL) ?? []).length > 1;
-}
