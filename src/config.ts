@@ -24,6 +24,7 @@ const BATAS_TOKEN_BAWAAN: Record<string, number> = {
 const MODEL_BAWAAN: Record<string, string> = {
   radar: "gpt",
   suara: "cx/transcribe",
+  gambar: "cx/gpt-image-2",
 };
 
 export const config = {
@@ -38,15 +39,34 @@ export const config = {
 
 export const MODUL = Object.keys(BATAS_TOKEN_BAWAAN);
 
+// setel.ts memasang pengait ini supaya pengaturan dari chat (/setel) menimpa .env. Lewat pengait,
+// bukan import, karena setel.ts butuh db.ts yang butuh config.ts.
+let timpa: (nama: string) => string | undefined = () => undefined;
+export function pasangTimpa(fn: typeof timpa): void {
+  timpa = fn;
+}
+const env = (nama: string) => timpa(nama) ?? process.env[nama];
+
+// Tiap modul boleh ke penyedia lain (mis. radar ke model gratis): AI_BASE_URL_<MODUL>, AI_KEY_<MODUL>, AI_MODEL_<MODUL>.
 export function aiKey(modul: string): string {
   return need(`AI_KEY_${modul.toUpperCase()}`);
 }
 
+export function aiBaseUrl(modul: string): string {
+  return process.env[`AI_BASE_URL_${modul.toUpperCase()}`] || config.aiBaseUrl;
+}
+
+// Model penalaran (combo gpt) menghitung token "berpikir" ke pemakaian; "low" jauh lebih hemat.
+// Kosongkan (AI_REASONING_<MODUL>=) untuk penyedia yang menolak parameter reasoning_effort.
+export function aiReasoning(modul: string): string {
+  return env(`AI_REASONING_${modul.toUpperCase()}`) ?? env("AI_REASONING") ?? "low";
+}
+
 export function aiModel(modul: string): string {
-  return process.env[`AI_MODEL_${modul.toUpperCase()}`] || MODEL_BAWAAN[modul] || config.aiModel;
+  return env(`AI_MODEL_${modul.toUpperCase()}`) || MODEL_BAWAAN[modul] || env("AI_MODEL") || config.aiModel;
 }
 
 export function batasToken(modul: string): number {
-  const env = process.env[`BATAS_TOKEN_${modul.toUpperCase()}`];
-  return env ? Number(env) : (BATAS_TOKEN_BAWAAN[modul] ?? 0);
+  const nilai = env(`BATAS_TOKEN_${modul.toUpperCase()}`);
+  return nilai ? Number(nilai) : (BATAS_TOKEN_BAWAAN[modul] ?? 0);
 }

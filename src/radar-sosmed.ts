@@ -70,7 +70,13 @@ async function cari(page: Page, platform: Platform, kueri: string): Promise<Ment
   // Tidak ada hasil juga berakhir di sini, jadi timeout bukan error.
   await page.waitForSelector(pos, { timeout: 20_000 }).catch(() => {});
   if (/\/login|\/i\/flow\//.test(page.url())) throw new SesiHabis(`${platform} (sesi habis, login ulang)`);
-  return (await page.evaluate(platform === "X" ? AMBIL_X : AMBIL_THREADS)) as Mentah[];
+  const mentah = (await page.evaluate(platform === "X" ? AMBIL_X : AMBIL_THREADS)) as Mentah[];
+  // Hasil kosong tanpa error (mis. X menolak IP VPS) sebelumnya tidak kelihatan di log sama sekali.
+  if (mentah.length === 0) {
+    const isi = String(await page.evaluate("document.body?.innerText ?? ''")).replace(/\s+/g, " ").slice(0, 200);
+    console.log(`radar ${platform} "${kueri}": 0 postingan di ${page.url()} | ${isi}`);
+  }
+  return mentah;
 }
 
 export async function dariSosmed(
@@ -83,8 +89,8 @@ export async function dariSosmed(
   const cookie = (JSON.parse(readFileSync(path, "utf8")) as { cookies: { name: string; domain: string }[] }).cookies;
   const login = (nama: string, domain: string) => cookie.some((c) => c.name === nama && c.domain.endsWith(domain));
   const platform: [Platform, string[]][] = [];
-  if (login("auth_token", "x.com")) platform.push(["X", kueri.x]);
-  if (login("sessionid", "threads.com")) platform.push(["Threads", kueri.threads]);
+  if (kueri.x.length && login("auth_token", "x.com")) platform.push(["X", kueri.x]);
+  if (kueri.threads.length && login("sessionid", "threads.com")) platform.push(["Threads", kueri.threads]);
   if (platform.length === 0) return { hasil: [], gagal: [] };
 
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || "/usr/bin/chromium-headless-shell" });
@@ -102,7 +108,10 @@ export async function dariSosmed(
         try {
           for (const k of daftar) {
             try {
-              hasil.push(...keItem(await cari(page, nama, k), nama, sejakMs).slice(0, 20));
+              const mentah = await cari(page, nama, k);
+              const item = keItem(mentah, nama, sejakMs).slice(0, 20);
+              if (mentah.length && !item.length) console.log(`radar ${nama} "${k}": ${mentah.length} postingan, semua dibuang (link/waktu/isi kosong atau lama)`);
+              hasil.push(...item);
             } catch (err) {
               if (err instanceof SesiHabis) throw err;
               console.error(`radar ${nama} "${k}":`, err);
@@ -117,6 +126,7 @@ export async function dariSosmed(
         }
       }),
     );
+    for (const [nama] of platform) console.log(`radar ${nama}: ${hasil.filter((h) => h.sumber.endsWith(`(${nama})`)).length} item`);
     // Cookie yang diperbarui situs ikut disimpan, supaya sesi tidak cepat kedaluwarsa.
     await ctx.storageState({ path });
     return { hasil, gagal };

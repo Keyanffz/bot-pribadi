@@ -5,7 +5,7 @@ import { kirimPemilik } from "./kirim.ts";
 import { lapor } from "./status.ts";
 import { bukaSoket, jidNomor } from "./wa-soket.ts";
 
-type Penangan = (pesan: import("./core.ts").Masukan) => Promise<string>;
+type Penangan = (pesan: import("./core.ts").Masukan) => Promise<import("./core.ts").Balasan>;
 
 const JEDA_MIN_MS = 1500;
 const JEDA_ACAK_MS = 1500;
@@ -30,8 +30,13 @@ export function pemilik(msg: WAMessage): boolean {
   return Boolean(lidTersimpan && kandidat.includes(lidTersimpan));
 }
 
-function kirim(jid: string, teks: string): Promise<void> {
+function kirim(jid: string, teks: string, gambar?: Uint8Array): Promise<void> {
   antrean = antrean.then(async () => {
+    if (gambar) {
+      await sleep(JEDA_MIN_MS + Math.random() * JEDA_ACAK_MS);
+      await sock?.sendMessage(jid, { image: Buffer.from(gambar), caption: teks.slice(0, MAKS_TEKS) });
+      return;
+    }
     for (let i = 0; i < teks.length; i += MAKS_TEKS) {
       await sleep(JEDA_MIN_MS + Math.random() * JEDA_ACAK_MS);
       await sock?.sendMessage(jid, { text: teks.slice(i, i + MAKS_TEKS) });
@@ -44,12 +49,14 @@ async function terima(msg: WAMessage, penangan: Penangan): Promise<void> {
   if (msg.key.fromMe || !msg.message || !msg.key.remoteJid || !pemilik(msg)) return;
   const m = msg.message;
   const teks = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? "";
+  const q = m.extendedTextMessage?.contextInfo?.quotedMessage;
+  const kutipan = (q?.conversation ?? q?.extendedTextMessage?.text ?? q?.imageMessage?.caption) || undefined;
   const foto = m.imageMessage ? new Uint8Array(await downloadMediaMessage(msg, "buffer", {})) : undefined;
   const suara = m.audioMessage ? new Uint8Array(await downloadMediaMessage(msg, "buffer", {})) : undefined;
   if (!teks && !foto && !suara) return;
   lapor("whatsapp", "kerja", "memproses pesan");
-  const balasan = await penangan({ teks, foto: foto ? [foto] : undefined, suara: suara && { data: suara, nama: "suara.ogg" } });
-  await kirim(msg.key.remoteJid, balasan);
+  const balasan = await penangan({ teks, foto: foto ? [foto] : undefined, suara: suara && { data: suara, nama: "suara.ogg" }, kutipan });
+  await kirim(msg.key.remoteJid, balasan.teks, balasan.gambar);
   lapor("whatsapp", "nganggur", "tersambung");
 }
 

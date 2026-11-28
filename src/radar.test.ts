@@ -24,3 +24,27 @@ test("url berita", () => {
   assert.match(urlBerita("Google News", "promo Gemini", "id"), /q=promo%20Gemini%20when%3A1d&hl=id/);
   assert.equal(urlBerita("Bing News", "a b", "en"), "https://www.bing.com/news/search?q=a+b&format=rss");
 });
+
+test("saringan kata kunci sebelum AI", async () => {
+  const { layakDinilai } = await import("./radar.ts");
+  assert.ok(layakDinilai({ judul: "ChatGPT Plus gratis 1 bulan untuk mahasiswa", sumber: "Google News" }));
+  assert.ok(layakDinilai({ judul: "Gemini Pro", sumber: "X", cuplikan: "diskon 50% sampai akhir bulan" }));
+  assert.ok(layakDinilai({ judul: "Model gratis baru di OpenRouter: Foo", sumber: "OpenRouter" }));
+  assert.equal(layakDinilai({ judul: "OpenAI umumkan pendanaan baru", sumber: "Google News" }), false);
+});
+
+test("berita kembar: satu per topik, topik yang sudah dikirim dilewati", async () => {
+  const { satuPerTopik, kunciTopik } = await import("./radar.ts");
+  assert.equal(kunciTopik(" Google AI Plus — Gratis Mahasiswa! "), "google-ai-plus-gratis-mahasiswa");
+  assert.equal(kunciTopik(""), null);
+  const rows = [
+    { url: "a", topik: "gemini-plus-gratis-mahasiswa" },
+    { url: "b", topik: "gemini-plus-gratis-mahasiswa" },
+    { url: "c", topik: "gemini-pro-diskon" },
+    { url: "d", topik: null },
+    { url: "e", topik: "chatgpt-plus-diskon" },
+  ];
+  const h = satuPerTopik(rows, ["chatgpt-plus-diskon"]);
+  assert.deepEqual(h.pakai.map((r) => r.url), ["a", "c", "d"]);
+  assert.deepEqual(h.kembar.map((r) => r.url), ["b", "e"]);
+});

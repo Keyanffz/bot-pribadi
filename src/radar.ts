@@ -8,6 +8,7 @@ import { kirimPemilik } from "./kirim.ts";
 import { daftarTugas } from "./penjadwal.ts";
 import { bandingkan, dariApi, type ModelOR } from "./radar-openrouter.ts";
 import { dariSosmed } from "./radar-sosmed.ts";
+import { terapkanRadar } from "./setel.ts";
 import { lapor, sambil } from "./status.ts";
 import { menitWIB, tanggalWIB } from "./waktu.ts";
 
@@ -30,13 +31,13 @@ type ConfigRadar = {
   maksItemPerPutaran: number;
 };
 
-const SELANG_MENIT = bacaConfig().selangMenit || 30;
 
 type Item = { url: string; judul: string; sumber: string; cuplikan?: string };
 
 function bacaConfig(): ConfigRadar {
   const path = process.env.RADAR_CONFIG || fileURLToPath(new URL("../config/radar.json", import.meta.url));
-  return JSON.parse(readFileSync(path, "utf8")) as ConfigRadar;
+  // Perubahan dari chat (/setel radar ...) diterapkan di atas isi file.
+  return terapkanRadar(JSON.parse(readFileSync(path, "utf8")) as ConfigRadar);
 }
 
 const q = {
@@ -44,15 +45,19 @@ const q = {
   tambah: db.prepare("INSERT OR IGNORE INTO radar_item (url, judul, sumber, ditemukan_ms) VALUES (?, ?, ?, ?)"),
   nilai: db.prepare("UPDATE radar_item SET kategori = ?, skor = ?, curiga = ?, alasan = ?, dinilai_ms = ? WHERE url = ?"),
   tandaiKirim: db.prepare("UPDATE radar_item SET dikirim_ms = ? WHERE url = ?"),
+  topik: db.prepare("UPDATE radar_item SET topik = ? WHERE url = ?"),
+  topikTerkirim: db.prepare(
+    "SELECT topik FROM radar_item WHERE topik IS NOT NULL AND dikirim_ms >= ? GROUP BY topik ORDER BY max(dikirim_ms) DESC LIMIT 80",
+  ),
   belumDinilai: db.prepare("SELECT url, judul, sumber FROM radar_item WHERE dinilai_ms IS NULL ORDER BY ditemukan_ms DESC LIMIT ?"),
   langsung: db.prepare(
-    "SELECT url, judul, sumber, kategori, skor FROM radar_item WHERE dikirim_ms IS NULL AND curiga = 0 AND skor >= ? ORDER BY skor DESC",
+    "SELECT url, judul, sumber, kategori, skor, topik FROM radar_item WHERE dikirim_ms IS NULL AND curiga = 0 AND skor >= ? ORDER BY skor DESC",
   ),
   ringkasan: db.prepare(
-    "SELECT url, judul, sumber, kategori, skor, curiga, alasan FROM radar_item WHERE dikirim_ms IS NULL AND skor >= ? AND dinilai_ms >= ? ORDER BY curiga, skor DESC LIMIT 25",
+    "SELECT url, judul, sumber, kategori, skor, curiga, alasan, topik FROM radar_item WHERE dikirim_ms IS NULL AND skor >= ? AND dinilai_ms >= ? ORDER BY curiga, skor DESC LIMIT 25",
   ),
   teratas: db.prepare(
-    "SELECT url, judul, sumber, kategori, skor FROM radar_item WHERE curiga = 0 AND skor >= ? AND dinilai_ms >= ? ORDER BY skor DESC, dinilai_ms DESC LIMIT ?",
+    "SELECT url, judul, sumber, kategori, skor, topik FROM radar_item WHERE curiga = 0 AND skor >= ? AND dinilai_ms >= ? ORDER BY skor DESC, dinilai_ms DESC LIMIT ?",
   ),
 };
 
@@ -216,7 +221,40 @@ async function dariBerita(c: ConfigRadar, sejakMs: number, mesin: "Google News" 
   return hasil;
 }
 
+// Item tanpa kata soal harga/akses gratis hampir selalu skor 0-4, jadi tidak perlu dikirim ke AI (hemat token).
+// ponytail: saringan kata kunci; promo yang ditulis tanpa kata-kata ini ikut terbuang. Tambah kata di sini kalau ada yang lolos.
+const KATA_LAYAK =
+  /gratis|free|promo|diskon|discount|murah|cheap|harga|price|pricing|trial|kredit|credit|pelajar|mahasiswa|student|potongan|hemat|langganan|subscri|paket|voucher|kupon|coupon|deal|\boff\b|\d+\s?%|\$\s?\d|rp\s?\d|open[- ]?(source|weight)|tanpa biaya|cuma-cuma|no cost/i;
+
+export const layakDinilai = (it: { judul: string; sumber: string; cuplikan?: string }) =>
+  it.sumber === "OpenRouter" || KATA_LAYAK.test(`${it.judul} ${it.cuplikan ?? ""}`);
+
+// Promo yang sama (mis. "Google AI Plus gratis mahasiswa") diposting puluhan akun Threads. AI memberi kunci topik,
+// lalu tiap topik hanya dikirim sekali per TOPIK_HARI.
+const TOPIK_HARI = 7;
+const topikBaru = () => q.topikTerkirim.all(Date.now() - TOPIK_HARI * HARI_MS).map((r) => String(r.topik));
+
+export const kunciTopik = (s: unknown) =>
+  String(s ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || null;
+
+// Baris sudah urut skor tertinggi dulu: ambil satu per topik, buang topik yang sudah pernah dikirim.
+export function satuPerTopik<T extends Record<string, unknown>>(rows: T[], sudah: Iterable<string> = []): { pakai: T[]; kembar: T[] } {
+  const lihat = new Set(sudah);
+  const pakai: T[] = [];
+  const kembar: T[] = [];
+  for (const r of rows) {
+    const t = r.topik ? String(r.topik) : undefined;
+    if (t && lihat.has(t)) kembar.push(r);
+    else {
+      if (t) lihat.add(t);
+      pakai.push(r);
+    }
+  }
+  return { pakai, kembar };
+}
+
 async function nilaiDenganAI(items: { url: string; judul: string; sumber: string; cuplikan?: string }[]): Promise<void> {
+  const sudah = topikBaru();
   const data = await completeJson(
     "radar",
     [
@@ -225,7 +263,8 @@ async function nilaiDenganAI(items: { url: string; judul: string; sumber: string
         content: `Kamu penyaring kabar untuk satu orang: mahasiswa di Indonesia yang mencari cara memakai AI (ChatGPT, Claude, Gemini, Copilot, Cursor, API model, dll.) secara gratis ATAU lebih murah: promo, diskon, harga khusus pelajar/regional, paket murah resmi, trial, kredit API gratis, free tier, model gratis, dan penurunan harga. Harga murah/diskon sama pentingnya dengan gratis.
 Item datang dari berita Indonesia dan luar negeri, postingan X/Threads, Hacker News, blog resmi, dan OpenRouter. Postingan X/Threads yang menjual/sharing akun premium, "patungan", joki, atau minta DM/transfer ditandai curiga. Berita AI umum (riset, pendanaan, opini, rilis tanpa akses gratis/murah) skornya rendah (0-4). Promo, diskon, harga murah resmi, trial, atau akses gratis yang sedang berlaku dan bisa dipakai dari Indonesia skornya tinggi (7-10), makin tinggi kalau potongannya besar.
 Untuk tiap item beri skor relevansi 0-10 (10 = bisa langsung dimanfaatkan gratis atau dengan harga jauh lebih murah dari biasanya), kategori salah satu ${JSON.stringify(KATEGORI)}, dan curiga=true kalau berbau phishing, jual/sharing akun, akun bajakan, atau melanggar ToS. alasan maksimal 12 kata.
-Balas HANYA JSON array: [{"i":0,"skor":7,"kategori":"promo","curiga":false,"alasan":"..."}]`,
+topik = kunci singkat promo/kabarnya supaya kabar yang sama dari banyak akun bisa dikenali: produk-paket-jenis-sasaran, huruf kecil dengan tanda hubung, mis. "google-ai-plus-gratis-mahasiswa", "chatgpt-plus-diskon-indonesia", "claude-pro-trial". Paket atau penawaran berbeda (Plus vs Pro, gratis vs diskon) = topik berbeda; item yang membahas promo yang sama = topik sama persis.${sudah.length ? `\nTopik yang sudah pernah dikirim; kalau itemnya promo yang sama, pakai kunci ini persis: ${sudah.join(", ")}` : ""}
+Balas HANYA JSON array: [{"i":0,"skor":7,"kategori":"promo","curiga":false,"alasan":"...","topik":"..."}]`,
       },
       {
         role: "user",
@@ -247,6 +286,7 @@ Balas HANYA JSON array: [{"i":0,"skor":7,"kategori":"promo","curiga":false,"alas
     const skor = Math.max(0, Math.min(10, Math.round(Number(h.skor) || 0)));
     const kategori = KATEGORI.includes(String(h.kategori)) ? String(h.kategori) : "lainnya";
     q.nilai.run(kategori, skor, h.curiga === true ? 1 : 0, String(h.alasan ?? "").slice(0, 120), sekarang, it.url);
+    q.topik.run(kunciTopik(h.topik), it.url);
   }
   items.forEach((it, i) => {
     if (!dinilai.has(i)) q.nilai.run("lainnya", 0, 0, "tidak dinilai AI", sekarang, it.url);
@@ -303,12 +343,14 @@ export async function putaranRadar(): Promise<string> {
     if (!q.ada.get(it.url)) q.tambah.run(it.url, it.judul.slice(0, 300), it.sumber, mulai);
   }
 
-  const belum = q.belumDinilai.all(c.maksItemPerPutaran).map((r) => ({
+  const semua = q.belumDinilai.all(c.maksItemPerPutaran).map((r) => ({
     url: String(r.url),
     judul: String(r.judul),
     sumber: String(r.sumber),
     cuplikan: cuplikan.get(String(r.url)),
   }));
+  const belum = semua.filter(layakDinilai);
+  for (const it of semua) if (!layakDinilai(it)) q.nilai.run("lainnya", 0, 0, "tanpa kata kunci harga/gratis", mulai, it.url);
   const batch: (typeof belum)[] = [];
   for (let i = 0; i < belum.length; i += BATCH_AI) batch.push(belum.slice(i, i + BATCH_AI));
   await Promise.all(batch.map(nilaiDenganAI));
@@ -319,16 +361,19 @@ export async function putaranRadar(): Promise<string> {
     await kirimPemilik(`Radar: ${habis.join(", ")}. Jalankan scripts/sosmed-login.ts di laptop, lalu salin sesinya ke VPS.`);
   }
 
-  const langsung = q.langsung.all(SKOR_LANGSUNG);
+  const { pakai: langsung, kembar } = satuPerTopik(q.langsung.all(SKOR_LANGSUNG), topikBaru());
+  // Yang kembar ditandai terkirim juga, supaya tidak muncul lagi di ringkasan malam.
+  for (const r of kembar) q.tandaiKirim.run(Date.now(), String(r.url));
   if (langsung.length) {
     await kirimPemilik(`Radar: temuan penting\n\n${langsung.map(baris).join("\n")}`);
     for (const r of langsung) q.tandaiKirim.run(Date.now(), String(r.url));
   }
-  return `Radar: ${kumpulan.length} item dari sumber, ${belum.length} dinilai, ${langsung.length} dikirim langsung.${gagal.length ? ` Gagal: ${gagal.join(", ")}.` : ""}`;
+  return `Radar: ${kumpulan.length} item dari sumber, ${belum.length} dinilai AI (${semua.length - belum.length} disaring), ${langsung.length} dikirim langsung (${kembar.length} kembar dilewati).${gagal.length ? ` Gagal: ${gagal.join(", ")}.` : ""}`;
 }
 
 export async function ringkasanRadar(): Promise<string | undefined> {
-  const rows = q.ringkasan.all(SKOR_RINGKASAN, Date.now() - HARI_MS);
+  const { pakai: rows, kembar } = satuPerTopik(q.ringkasan.all(SKOR_RINGKASAN, Date.now() - HARI_MS), topikBaru());
+  for (const r of kembar) q.tandaiKirim.run(Date.now(), String(r.url));
   if (rows.length === 0) return undefined;
   const aman = rows.filter((r) => Number(r.curiga) === 0);
   const curiga = rows.filter((r) => Number(r.curiga) === 1);
@@ -343,7 +388,7 @@ export async function ringkasanRadar(): Promise<string | undefined> {
 }
 
 export function teratasRadar(n: number): string | undefined {
-  const rows = q.teratas.all(SKOR_RINGKASAN, Date.now() - HARI_MS, n);
+  const rows = satuPerTopik(q.teratas.all(SKOR_RINGKASAN, Date.now() - HARI_MS, n * 5)).pakai.slice(0, n);
   return rows.length ? rows.map(baris).join("\n") : undefined;
 }
 
@@ -352,7 +397,7 @@ daftarBagianBrief("Radar (3 teratas, 24 jam)", async () => teratasRadar(3) ?? " 
 daftarTugas({
   nama: "radar-putaran",
   modul: "radar",
-  periode: (now) => `${tanggalWIB(now)}-${Math.floor(menitWIB(now) / SELANG_MENIT)}`,
+  periode: (now) => `${tanggalWIB(now)}-${Math.floor(menitWIB(now) / (bacaConfig().selangMenit || 30))}`,
   async jalan() {
     const hasil = await sambil("radar", "mencari promo dan model gratis", putaranRadar);
     console.log(hasil);

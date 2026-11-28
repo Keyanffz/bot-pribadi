@@ -50,3 +50,20 @@ export function perintahBebas(teks: string): PerintahBebas | undefined {
   if (BATAL.test(teks)) return { perintah: "batal" };
   return undefined;
 }
+
+const MINTA_GAMBAR =
+  /^(\/gambar\b|(tolong\s+|coba\s+|bisa\s+|boleh\s+)*(bikin|bikinin|buat|buatin|buatkan|generate|gambarin|gambarkan|lukis|lukiskan)\s+(aku\s+|saya\s+|dong\s+)*(sebuah\s+|satu\s+)?(gambar|foto|ilustrasi|logo|poster|image|wallpaper|stiker)\b|(gambarin|gambarkan|lukiskan)\s)/i;
+
+// Keterangan foto yang minta foto itu diubah ("ganti background jadi hijau"), bukan catatan logbook.
+const MINTA_EDIT = /^(tolong\s+|coba\s+)*(edit|editin|ubah|ubahin|ganti|gantiin|jadiin|jadikan|hapus|hilangkan|hilangin|tambahin|tambahkan|warnain|warnai|perbaiki|benerin)\s/i;
+
+export function mintaEdit(teks: string): string | undefined {
+  return mintaGambar(teks) ?? (MINTA_EDIT.test(teks) ? teks.trim() : undefined);
+}
+
+// "bikinin gambar kucing pakai topi" -> kalimat utuh jadi prompt (model gambar paham bahasa Indonesia).
+export function mintaGambar(teks: string): string | undefined {
+  if (!MINTA_GAMBAR.test(teks)) return undefined;
+  const prompt = teks.replace(/^\/gambar\b/i, "").trim();
+  return prompt || undefined;
+}

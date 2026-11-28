@@ -76,3 +76,21 @@ test("rute pesan gaya chat", () => {
 test("rekap bulan", () => {
   assert.deepEqual(perintahBebas("rekap bulan ini"), { perintah: "rekap", periode: "bulan" });
 });
+
+test("permintaan bikin gambar", async () => {
+  const { mintaGambar } = await import("./niat.ts");
+  assert.equal(mintaGambar("/gambar kucing oren pakai topi"), "kucing oren pakai topi");
+  assert.equal(mintaGambar("/gambar"), undefined);
+  for (const t of ["bikinin gambar kucing", "tolong buatkan aku logo kedai kopi", "gambarin rumah di pantai", "generate image of a cat"])
+    assert.ok(mintaGambar(t), t);
+  for (const t of ["tadi bikin gambar buat materi", "gambar yang tadi bagus", "kirim foto dong", "buat jadwal rapat besok"])
+    assert.equal(mintaGambar(t), undefined, t);
+});
+
+test("keterangan foto: edit vs logbook", async () => {
+  const { mintaEdit } = await import("./niat.ts");
+  for (const t of ["bikin aku gambar dari foto ini agar background nya jadi warna hijau", "ganti background jadi hijau", "tolong hapus orang di belakang", "edit jadi gaya anime"])
+    assert.ok(mintaEdit(t), t);
+  for (const t of ["rapat dosen", "tadi ngajar dev 3", "bukti bimbingan", ""])
+    assert.equal(mintaEdit(t), undefined, t);
+});

@@ -13,12 +13,14 @@ type Update = {
     media_group_id?: string;
     voice?: { file_id: string };
     audio?: { file_id: string; file_name?: string };
+    reply_to_message?: { text?: string; caption?: string };
   };
 };
 
 type Msg = NonNullable<Update["message"]>;
 
-export type Pesan = { teks: string; foto?: Uint8Array[]; suara?: { data: Uint8Array; nama: string } };
+export type Pesan = { teks: string; foto?: Uint8Array[]; suara?: { data: Uint8Array; nama: string }; kutipan?: string };
+export type Balasan = { teks: string; gambar?: Uint8Array };
 
 type ApiResponse<T> = { ok: boolean; result: T; description?: string };
 
@@ -40,6 +42,22 @@ export async function send(chatId: number, text: string): Promise<void> {
   for (let i = 0; i < text.length; i += MAX_TEXT) {
     await call("sendMessage", { chat_id: chatId, text: text.slice(i, i + MAX_TEXT) });
   }
+}
+
+const MAX_CAPTION = 1024;
+
+async function kirimFoto(chatId: number, foto: Uint8Array, caption: string): Promise<void> {
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("photo", new Blob([foto as Uint8Array<ArrayBuffer>]), "gambar.png");
+  form.append("caption", caption.slice(0, MAX_CAPTION));
+  const res = await fetch(`https://api.telegram.org/bot${config.telegramToken}/sendPhoto`, {
+    method: "POST",
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  });
+  const data = (await res.json()) as ApiResponse<unknown>;
+  if (!data.ok) throw new Error(`Telegram sendPhoto: ${data.description ?? res.status}`);
 }
 
 async function unduh(fileId: string): Promise<Uint8Array> {
@@ -68,7 +86,7 @@ export function kelompokkan(updates: Update[]): { updateId: number; msgs: Msg[] 
   return hasil;
 }
 
-export async function poll(onPesan: (pesan: Pesan) => Promise<string>): Promise<never> {
+export async function poll(onPesan: (pesan: Pesan) => Promise<Balasan>): Promise<never> {
   let offset = Number(getKv("telegram_offset") ?? 0);
   for (;;) {
     lapor("telegram", "nganggur", "menunggu pesan");
@@ -105,18 +123,22 @@ export async function poll(onPesan: (pesan: Pesan) => Promise<string>): Promise<
 
       lapor("telegram", "kerja", "memproses pesan");
       call("sendChatAction", { chat_id: msg.chat.id, action: "typing" }).catch(() => {});
-      let reply: string;
+      let reply: Balasan;
       try {
+        const dibalas = msg.reply_to_message;
         reply = await onPesan({
           teks,
           foto: foto.length ? await Promise.all(foto.map((f) => unduh(f.file_id))) : undefined,
           suara: suara && { data: await unduh(suara.file_id), nama: msg.audio?.file_name ?? "suara.ogg" },
+          kutipan: (dibalas?.text ?? dibalas?.caption) || undefined,
         });
       } catch (err) {
         console.error(err);
-        reply = "Maaf, ada error. Coba lagi sebentar lagi.";
+        reply = { teks: "Maaf, ada error. Coba lagi sebentar lagi." };
       }
-      await send(msg.chat.id, reply).catch((err: unknown) => console.error(err));
+      if (reply.gambar) call("sendChatAction", { chat_id: msg.chat.id, action: "upload_photo" }).catch(() => {});
+      const kirim = reply.gambar ? kirimFoto(msg.chat.id, reply.gambar, reply.teks) : send(msg.chat.id, reply.teks);
+      await kirim.catch((err: unknown) => console.error(err));
     }
   }
 }

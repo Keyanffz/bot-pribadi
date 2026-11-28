@@ -1,4 +1,4 @@
-import { BatasTokenError, transkrip } from "./ai.ts";
+import { BatasTokenError, buatGambar, transkrip } from "./ai.ts";
 import { buatBrief } from "./brief.ts";
 import { chat, simpanRiwayat } from "./chat.ts";
 import { db } from "./db.ts";
@@ -6,8 +6,9 @@ import { bacaJadwal, tambahJadwal } from "./jadwal.ts";
 import { batal, catat, rekap } from "./keuangan.ts";
 import { jawabKonfirmasi } from "./konfirmasi.ts";
 import { catatKegiatan, koreksiDraft, perintahLogbook, simpanFoto } from "./logbook.ts";
-import { perintahBebas } from "./niat.ts";
+import { mintaEdit, mintaGambar, perintahBebas } from "./niat.ts";
 import { putaranRadar, teratasRadar } from "./radar.ts";
+import { perintahSetel } from "./setel.ts";
 import { sambil, teksStatus } from "./status.ts";
 import { teksToken } from "./token.ts";
 import { tanggalWIB } from "./waktu.ts";
@@ -33,9 +34,17 @@ const HELP = `Halo! Ketik biasa saja, aku yang memilah.
 • /radar — 10 temuan teratas 24 jam
 • /radar cek — cari sekarang
 
+🎨 Gambar
+• "bikinin gambar kucing pakai topi" atau /gambar <deskripsi>
+• edit foto: kirim foto dengan keterangan "ganti background jadi hijau"
+
+💬 Reply
+• balas (reply) pesan bot, mis. temuan Radar, lalu tanya "ini asli?"
+
 ⚙️ Bot
 • /status — keadaan tiap modul
 • /token — pemakaian token
+• /setel — ubah pengaturan (combo per modul, batas token, kueri radar, gaya jawaban), atau bilang biasa: "radar pakai combo gemini"
 
 Pesan lain dijawab AI. /bantuan untuk lihat ini lagi.`;
 
@@ -56,17 +65,17 @@ async function batalTerakhir(teks: string): Promise<string> {
 // Hanya perintah baca atau yang lewat konfirmasi; hapus data (/batal, /logbook batal) tidak boleh.
 const PERINTAH_AI = /^PERINTAH:\s*`?([^`\n]+)`?\s*$/im;
 const BOLEH_AI =
-  /^(\/(rekap|jadwal|brief|radar|status|token|bantuan)\b|\/logbook(\s+(draft|buat|kemarin))?$|tambah jadwal\s)/i;
+  /^(\/(rekap|jadwal|brief|radar|status|token|bantuan|setel)\b|\/logbook(\s+(draft|buat|kemarin))?$|tambah jadwal\s)/i;
 
-async function chatAtauPerintah(input: string): Promise<string> {
-  const balas = await chat(input);
+async function chatAtauPerintah(input: string, kutipan?: string): Promise<string> {
+  const balas = await chat(input, kutipan);
   const perintah = PERINTAH_AI.exec(balas)?.[1]?.trim();
   if (!perintah) return balas;
   if (!BOLEH_AI.test(perintah)) return "Itu belum bisa dijalankan lewat obrolan. Ketik /bantuan untuk lihat caranya.";
   return jawab(perintah);
 }
 
-async function jawab(input: string): Promise<string> {
+async function jawab(input: string, kutipan?: string): Promise<string> {
   const [perintah = "", ...sisa] = input.split(/\s+/);
   const arg = sisa.join(" ").toLowerCase();
   switch (perintah.toLowerCase()) {
@@ -87,6 +96,8 @@ async function jawab(input: string): Promise<string> {
       return sambil("brief", "menyusun brief", buatBrief);
     case "/logbook":
       return perintahLogbook(arg);
+    case "/setel":
+      return perintahSetel(sisa.join(" "));
     case "/radar":
       if (arg === "cek") return sambil("radar", "mencari promo dan model gratis", putaranRadar);
       return teratasRadar(10) ?? "Belum ada temuan Radar dalam 24 jam.";
@@ -104,43 +115,64 @@ async function jawab(input: string): Promise<string> {
     (await catat(input)) ??
     (await catatKegiatan(input)) ??
     (await sambil("jadwal", "membaca kalender", () => bacaJadwal(input))) ??
-    chatAtauPerintah(input)
+    chatAtauPerintah(input, kutipan)
   );
 }
 
 // foto berisi lebih dari satu untuk album Telegram, supaya dibalas sekali.
-export type Masukan = { teks: string; foto?: Uint8Array[]; suara?: { data: Uint8Array; nama: string } };
+// kutipan: isi pesan yang di-reply Key, hanya dipakai chat AI (fitur lain tetap membaca teks Key saja).
+export type Masukan = { teks: string; foto?: Uint8Array[]; suara?: { data: Uint8Array; nama: string }; kutipan?: string };
+export type Balasan = { teks: string; gambar?: Uint8Array };
 
 export async function handleText(text: string): Promise<string> {
-  return handlePesan({ teks: text });
+  return (await handlePesan({ teks: text })).teks;
 }
 
-async function proses(pesan: Masukan): Promise<string> {
+async function gambar(prompt: string, asal?: Uint8Array): Promise<Balasan> {
   try {
-    if (pesan.foto?.length) return await simpanFoto(pesan.foto, pesan.teks.trim());
-    return await jawab(pesan.teks.trim());
+    return { teks: `🎨 ${prompt}`.slice(0, 1000), gambar: await buatGambar(prompt, asal) };
   } catch (err) {
-    if (err instanceof BatasTokenError) return err.message;
     console.error(err);
-    return "Maaf, ada error. Coba lagi sebentar lagi.";
+    return { teks: `Maaf, gambarnya gagal ${asal ? "diedit" : "dibuat"}. Coba lagi atau ubah deskripsinya.` };
   }
 }
 
-export async function handlePesan(pesan: Masukan): Promise<string> {
+async function proses(pesan: Masukan): Promise<Balasan> {
+  try {
+    if (pesan.foto?.length) {
+      // Foto + "ganti background jadi hijau" = edit foto; foto tanpa permintaan edit tetap jadi bukti logbook.
+      const edit = mintaEdit(pesan.teks.trim());
+      if (edit) return await gambar(edit, pesan.foto[0]);
+      return { teks: await simpanFoto(pesan.foto, pesan.teks.trim()) };
+    }
+    const prompt = mintaGambar(pesan.teks.trim());
+    if (prompt) return await gambar(prompt);
+    return { teks: await jawab(pesan.teks.trim(), pesan.kutipan) };
+  } catch (err) {
+    if (err instanceof BatasTokenError) return { teks: err.message };
+    console.error(err);
+    return { teks: "Maaf, ada error. Coba lagi sebentar lagi." };
+  }
+}
+
+export async function handlePesan(pesan: Masukan): Promise<Balasan> {
   if (pesan.suara) {
     let teks: string;
     try {
       teks = await transkrip(pesan.suara.data, pesan.suara.nama);
     } catch (err) {
       console.error(err);
-      if (String(err).includes("exceeds 120 seconds")) return "Pesan suaranya kepanjangan, maksimal 2 menit. Pecah jadi beberapa ya.";
-      return "Maaf, pesan suaranya gagal kubaca. Coba kirim lagi atau ketik saja.";
+      if (String(err).includes("exceeds 120 seconds")) return { teks: "Pesan suaranya kepanjangan, maksimal 2 menit. Pecah jadi beberapa ya." };
+      return { teks: "Maaf, pesan suaranya gagal kubaca. Coba kirim lagi atau ketik saja." };
     }
-    if (!teks) return "Pesan suaranya tidak terdengar jelas. Coba ulangi ya.";
+    if (!teks) return { teks: "Pesan suaranya tidak terdengar jelas. Coba ulangi ya." };
     // Transkrip ditampilkan supaya salah dengar (mis. nominal uang) langsung kelihatan.
-    return `🎤 "${teks}"\n\n${await handlePesan({ teks })}`;
+    const b = await handlePesan({ teks, kutipan: pesan.kutipan });
+    return { ...b, teks: `🎤 "${teks}"\n\n${b.teks}` };
   }
   const balasan = await proses(pesan);
-  simpanRiwayat(pesan.foto?.length ? `[kirim ${pesan.foto.length} foto] ${pesan.teks.trim()}` : pesan.teks.trim(), balasan);
+  const masuk = pesan.foto?.length ? `[kirim ${pesan.foto.length} foto] ${pesan.teks.trim()}` : pesan.teks.trim();
+  const balas = pesan.kutipan ? `[membalas: ${pesan.kutipan.slice(0, 150)}] ${masuk}` : masuk;
+  simpanRiwayat(balas, balasan.gambar ? `[mengirim gambar] ${balasan.teks}` : balasan.teks);
   return balasan;
 }

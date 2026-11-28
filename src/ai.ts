@@ -1,4 +1,4 @@
-import { aiKey, aiModel, batasToken, config } from "./config.ts";
+import { aiBaseUrl, aiKey, aiModel, aiReasoning, batasToken } from "./config.ts";
 import { lapor } from "./status.ts";
 import { catatToken, tokenHariIni } from "./token.ts";
 
@@ -24,10 +24,11 @@ export async function complete(modul: string, messages: ChatMessage[], aktivitas
 
   lapor(modul, "kerja", aktivitas);
   try {
-    const res = await fetch(`${config.aiBaseUrl}/chat/completions`, {
+    const reasoning = aiReasoning(modul);
+    const res = await fetch(`${aiBaseUrl(modul)}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${aiKey(modul)}` },
-      body: JSON.stringify({ model: aiModel(modul), messages, stream: false }),
+      body: JSON.stringify({ model: aiModel(modul), messages, stream: false, ...(reasoning && { reasoning_effort: reasoning }) }),
       signal: AbortSignal.timeout(90_000),
     });
     if (!res.ok) throw new Error(`9router ${res.status}: ${(await res.text()).slice(0, 300)}`);
@@ -51,7 +52,7 @@ export async function transkrip(audio: Uint8Array, namaFile = "suara.ogg"): Prom
     const form = new FormData();
     form.append("model", aiModel("suara"));
     form.append("file", new Blob([audio as Uint8Array<ArrayBuffer>]), namaFile);
-    const res = await fetch(`${config.aiBaseUrl}/audio/transcriptions`, {
+    const res = await fetch(`${aiBaseUrl("suara")}/audio/transcriptions`, {
       method: "POST",
       headers: { authorization: `Bearer ${aiKey("chat")}` },
       body: form,
@@ -63,6 +64,38 @@ export async function transkrip(audio: Uint8Array, namaFile = "suara.ogg"): Prom
     return data.text?.trim() ?? "";
   } catch (err) {
     lapor("chat", "error", "gagal transkrip suara");
+    throw err;
+  }
+}
+
+// Gambar dari teks lewat /images/generations 9router (bawaan: GPT Image lewat login Codex, ganti lewat AI_MODEL_GAMBAR).
+// Dengan `asal`, gambar itu diedit: 9router meneruskan field `image` (data URL) sebagai gambar masukan.
+export async function buatGambar(prompt: string, asal?: Uint8Array): Promise<Uint8Array> {
+  lapor("chat", "kerja", asal ? "mengedit gambar" : "membuat gambar");
+  try {
+    const res = await fetch(`${aiBaseUrl("gambar")}/images/generations`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${process.env.AI_KEY_GAMBAR || aiKey("chat")}` },
+      body: JSON.stringify({
+        model: aiModel("gambar"),
+        prompt,
+        n: 1,
+        response_format: "b64_json",
+        ...(asal ? { image: `data:image/jpeg;base64,${Buffer.from(asal).toString("base64")}` } : { size: "1024x1024" }),
+      }),
+      signal: AbortSignal.timeout(180_000),
+    });
+    if (!res.ok) throw new Error(`9router gambar ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const data = (await res.json()) as { data?: { b64_json?: string; url?: string }[] };
+    const g = data.data?.[0];
+    let hasil: Uint8Array | undefined;
+    if (g?.b64_json) hasil = Buffer.from(g.b64_json, "base64");
+    else if (g?.url) hasil = new Uint8Array(await (await fetch(g.url, { signal: AbortSignal.timeout(60_000) })).arrayBuffer());
+    if (!hasil?.length) throw new Error("9router tidak mengembalikan gambar");
+    lapor("chat", "nganggur");
+    return hasil;
+  } catch (err) {
+    lapor("chat", "error", "gagal membuat gambar");
     throw err;
   }
 }

@@ -81,6 +81,11 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS token_pakai_waktu ON token_pakai (waktu);
 `);
 
+// Kolom tambahan untuk DB lama (CREATE TABLE IF NOT EXISTS tidak menambah kolom).
+if (!db.prepare("PRAGMA table_info(radar_item)").all().some((k) => k.name === "topik")) {
+  db.exec("ALTER TABLE radar_item ADD COLUMN topik TEXT");
+}
+
 const kvGet = db.prepare("SELECT value FROM kv WHERE key = ?");
 const kvSet = db.prepare(
   "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
