@@ -221,10 +221,11 @@ async function dariBerita(c: ConfigRadar, sejakMs: number, mesin: "Google News" 
   return hasil;
 }
 
-// Item tanpa kata soal harga/akses gratis hampir selalu skor 0-4, jadi tidak perlu dikirim ke AI (hemat token).
-// ponytail: saringan kata kunci; promo yang ditulis tanpa kata-kata ini ikut terbuang. Tambah kata di sini kalau ada yang lolos.
+// Item tanpa kata soal harga/akses gratis atau model uncensored/NSFW hampir selalu skor 0-4,
+// jadi tidak perlu dikirim ke AI (hemat token).
+// ponytail: saringan kata kunci; promo atau model uncensored yang ditulis tanpa kata-kata ini ikut terbuang.
 const KATA_LAYAK =
-  /gratis|free|promo|diskon|discount|murah|cheap|harga|price|pricing|trial|kredit|credit|pelajar|mahasiswa|student|potongan|hemat|langganan|subscri|paket|voucher|kupon|coupon|deal|\boff\b|\d+\s?%|\$\s?\d|rp\s?\d|open[- ]?(source|weight)|tanpa biaya|cuma-cuma|no cost/i;
+  /gratis|free|promo|diskon|discount|murah|cheap|harga|price|pricing|trial|kredit|credit|pelajar|mahasiswa|student|potongan|hemat|langganan|subscri|paket|voucher|kupon|coupon|deal|\boff\b|\d+\s?%|\$\s?\d|rp\s?\d|open[- ]?(source|weight)|tanpa biaya|cuma-cuma|no cost|uncensored|nsfw|adult\s*ai|no\s*filter|tanpa\s*filter|tanpa\s*sensor/i;
 
 export const layakDinilai = (it: { judul: string; sumber: string; cuplikan?: string }) =>
   it.sumber === "OpenRouter" || KATA_LAYAK.test(`${it.judul} ${it.cuplikan ?? ""}`);
@@ -260,10 +261,14 @@ async function nilaiDenganAI(items: { url: string; judul: string; sumber: string
     [
       {
         role: "system",
-        content: `Kamu penyaring kabar untuk satu orang: mahasiswa di Indonesia yang mencari cara memakai AI (ChatGPT, Claude, Gemini, Copilot, Cursor, API model, dll.) secara gratis ATAU lebih murah: promo, diskon, harga khusus pelajar/regional, paket murah resmi, trial, kredit API gratis, free tier, model gratis, dan penurunan harga. Harga murah/diskon sama pentingnya dengan gratis.
-Item datang dari berita Indonesia dan luar negeri, postingan X/Threads, Hacker News, blog resmi, dan OpenRouter. Postingan X/Threads yang menjual/sharing akun premium, "patungan", joki, atau minta DM/transfer ditandai curiga. Berita AI umum (riset, pendanaan, opini, rilis tanpa akses gratis/murah) skornya rendah (0-4). Promo, diskon, harga murah resmi, trial, atau akses gratis yang sedang berlaku dan bisa dipakai dari Indonesia skornya tinggi (7-10), makin tinggi kalau potongannya besar.
-Untuk tiap item beri skor relevansi 0-10 (10 = bisa langsung dimanfaatkan gratis atau dengan harga jauh lebih murah dari biasanya), kategori salah satu ${JSON.stringify(KATEGORI)}, dan curiga=true kalau berbau phishing, jual/sharing akun, akun bajakan, atau melanggar ToS. alasan maksimal 12 kata.
-topik = kunci singkat promo/kabarnya supaya kabar yang sama dari banyak akun bisa dikenali: produk-paket-jenis-sasaran, huruf kecil dengan tanda hubung, mis. "google-ai-plus-gratis-mahasiswa", "chatgpt-plus-diskon-indonesia", "claude-pro-trial". Paket atau penawaran berbeda (Plus vs Pro, gratis vs diskon) = topik berbeda; item yang membahas promo yang sama = topik sama persis.${sudah.length ? `\nTopik yang sudah pernah dikirim; kalau itemnya promo yang sama, pakai kunci ini persis: ${sudah.join(", ")}` : ""}
+        content: `Kamu penyaring kabar untuk satu orang: mahasiswa di Indonesia yang mencari:
+1. Cara memakai AI (ChatGPT, Claude, Gemini, Copilot, Cursor, API model, dll.) secara gratis ATAU lebih murah: promo, diskon, harga khusus pelajar/regional, paket murah resmi, trial, kredit API gratis, free tier, model gratis, dan penurunan harga.
+2. Model AI uncensored / tanpa filter / NSFW / adult AI (mis. open-weight uncensored LLM, model gambar/teks tanpa content filter, rilisan model tanpa sensor di HuggingFace/GitHub/OpenRouter).
+
+Harga murah/diskon dan model AI uncensored sama pentingnya dengan gratis.
+Item datang dari berita Indonesia dan luar negeri, postingan X/Threads, Hacker News, blog resmi, dan OpenRouter. Postingan X/Threads yang menjual/sharing akun premium, "patungan", joki, atau minta DM/transfer ditandai curiga. Berita AI umum biasa (pendanaan korporat, opini, regulasi pemerintah) skornya rendah (0-4). Promo resmi, diskon, akses gratis, atau rilis model AI uncensored/NSFW skornya tinggi (7-10).
+Untuk tiap item beri skor relevansi 0-10 (10 = bisa langsung dimanfaatkan gratis/murah atau model uncensored yang relevan), kategori salah satu ${JSON.stringify(KATEGORI)}, dan curiga=true kalau berbau phishing, jual/sharing akun, akun bajakan, atau melanggar ToS. alasan maksimal 12 kata.
+topik = kunci singkat promo/kabarnya supaya kabar yang sama dari banyak akun bisa dikenali: produk-paket-jenis-sasaran, huruf kecil dengan tanda hubung, mis. "google-ai-plus-gratis-mahasiswa", "uncensored-llm-mistral-release", "claude-pro-trial". Paket atau penawaran berbeda = topik berbeda; item yang membahas promo/model yang sama = topik sama persis.${sudah.length ? `\nTopik yang sudah pernah dikirim; kalau itemnya promo yang sama, pakai kunci ini persis: ${sudah.join(", ")}` : ""}
 Balas HANYA JSON array: [{"i":0,"skor":7,"kategori":"promo","curiga":false,"alasan":"...","topik":"..."}]`,
       },
       {

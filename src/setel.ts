@@ -1,6 +1,6 @@
 // Pengaturan bot yang bisa diubah dari chat (/setel). Disimpan di kv dan menimpa .env / config/radar.json
 // tanpa restart. Hanya kunci di bawah yang boleh: API key, alamat server, dan token sengaja tidak bisa diubah.
-import { pasangTimpa } from "./config.ts";
+import { aiBaseUrl, aiKey, pasangTimpa } from "./config.ts";
 import { db, getKv, setKv } from "./db.ts";
 import { daftarKonfirmasi, tunggu } from "./konfirmasi.ts";
 
@@ -135,7 +135,22 @@ function tampilkan(): string {
   return baris.length ? `Pengaturan yang diubah dari chat:\n${baris.join("\n")}\n\n/setel bantuan untuk cara mengubah.` : `Belum ada pengaturan yang diubah, semua ikut .env dan radar.json.\n\n${PANDUAN}`;
 }
 
-export function perintahSetel(arg: string): string {
+// Nama model yang salah membuat 9router menolak semua panggilan modul itu (404 model_not_found),
+// jadi dicek ke /models sebelum ditawarkan. Gambar dan suara tidak muncul di /models, jadi tidak dicek.
+export async function cekModel(modul: string, nama: string): Promise<string | undefined> {
+  let ada: string[];
+  try {
+    const res = await fetch(`${aiBaseUrl(modul)}/models`, { headers: { authorization: `Bearer ${aiKey(modul)}` }, signal: AbortSignal.timeout(5000) });
+    ada = ((await res.json()) as { data: { id: string }[] }).data.map((m) => m.id);
+  } catch {
+    return undefined; // ponytail: 9router tak terjangkau = tidak bisa dicek, diloloskan
+  }
+  if (ada.includes(nama)) return undefined;
+  const mirip = ada.filter((id) => id.toLowerCase().includes(nama.toLowerCase()) && !id.includes("[")).slice(0, 8);
+  return `Model "${nama}" tidak ada di 9router, pengaturan tidak diubah.${mirip.length ? `\nMungkin maksudnya: ${mirip.join(", ")}` : ""}`;
+}
+
+export async function perintahSetel(arg: string): Promise<string> {
   const a = arg.trim().toLowerCase();
   if (!a) return tampilkan();
   if (a === "bantuan") return PANDUAN;
@@ -149,6 +164,11 @@ export function perintahSetel(arg: string): string {
   }
   const u = parseSetel(arg);
   if (typeof u === "string") return u;
+  const modul = u.kunci === "AI_MODEL" ? "chat" : u.kunci.startsWith("AI_MODEL_") ? u.kunci.slice(9).toLowerCase() : undefined;
+  if (modul && u.nilai && modul !== "suara" && modul !== "gambar") {
+    const salah = await cekModel(modul, u.nilai);
+    if (salah) return salah;
+  }
   tunggu("setel", u, 10 * 60_000);
   return `Ubah pengaturan: ${u.teks}?\nBalas "ya" untuk menyimpan atau "tidak" untuk batal.`;
 }

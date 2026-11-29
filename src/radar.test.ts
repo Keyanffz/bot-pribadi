@@ -30,6 +30,8 @@ test("saringan kata kunci sebelum AI", async () => {
   assert.ok(layakDinilai({ judul: "ChatGPT Plus gratis 1 bulan untuk mahasiswa", sumber: "Google News" }));
   assert.ok(layakDinilai({ judul: "Gemini Pro", sumber: "X", cuplikan: "diskon 50% sampai akhir bulan" }));
   assert.ok(layakDinilai({ judul: "Model gratis baru di OpenRouter: Foo", sumber: "OpenRouter" }));
+  assert.ok(layakDinilai({ judul: "New Uncensored AI model released", sumber: "Google News" }));
+  assert.ok(layakDinilai({ judul: "Top NSFW AI generators review", sumber: "Bing News" }));
   assert.equal(layakDinilai({ judul: "OpenAI umumkan pendanaan baru", sumber: "Google News" }), false);
 });
 

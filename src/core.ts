@@ -133,6 +133,8 @@ async function gambar(prompt: string, asal?: Uint8Array): Promise<Balasan> {
     return { teks: `🎨 ${prompt}`.slice(0, 1000), gambar: await buatGambar(prompt, asal) };
   } catch (err) {
     console.error(err);
+    if (err instanceof Error && err.message.includes("safety system"))
+      return { teks: "Ditolak filter keamanan model gambar, jadi tidak bisa dibuat." };
     return { teks: `Maaf, gambarnya gagal ${asal ? "diedit" : "dibuat"}. Coba lagi atau ubah deskripsinya.` };
   }
 }
