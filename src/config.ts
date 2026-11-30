@@ -19,6 +19,7 @@ const BATAS_TOKEN_BAWAAN: Record<string, number> = {
   brief: 0,
   logbook: 100_000,
   radar: 150_000,
+  loker: 100_000,
 };
 
 const MODEL_BAWAAN: Record<string, string> = {

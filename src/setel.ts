@@ -4,8 +4,8 @@ import { aiBaseUrl, aiKey, pasangTimpa } from "./config.ts";
 import { db, getKv, setKv } from "./db.ts";
 import { daftarKonfirmasi, tunggu } from "./konfirmasi.ts";
 
-const MODUL_AI = ["chat", "keuangan", "jadwal", "logbook", "radar", "suara", "gambar"];
-const MODUL_BATAS = ["chat", "keuangan", "jadwal", "logbook", "radar"];
+const MODUL_AI = ["chat", "keuangan", "jadwal", "logbook", "radar", "loker", "suara", "gambar"];
+const MODUL_BATAS = ["chat", "keuangan", "jadwal", "logbook", "radar", "loker"];
 export const GRUP_RADAR = ["id", "en", "x", "threads", "hn"] as const;
 type Grup = (typeof GRUP_RADAR)[number];
 

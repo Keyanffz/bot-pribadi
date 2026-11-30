@@ -18,6 +18,7 @@ Node 24, TypeScript dijalankan langsung oleh Node (type stripping, tanpa build),
 | `src/brief.ts` | brief pagi 06.00 WIB |
 | `src/logbook.ts`, `src/jejak-kumpul.ts` | logbook MBKM, pengumpul jejak kerja (dipakai juga di laptop) |
 | `src/radar.ts`, `src/radar-openrouter.ts`, `config/radar.json` | Radar promo dan model gratis |
+| `src/loker.ts` | `/loker <kata kunci> [\| permintaan]` (`/magang <x>` = `/loker magang <x>`): cari lowongan/magang di Indonesia 14 hari terakhir lewat API publik freehire.me (gabungan Glints, LinkedIn, WhatJobs, tanpa key), lalu AI modul `loker` mengerjakan permintaannya atas 8 hasil teratas (bawaan: merangkum; mis. `\| jelaskan syaratnya`). AI hanya menyebut nomor, link ditempel bot. Kalau `AI_KEY_LOKER` kosong, batas token habis, atau AI error, daftar mentahnya tetap dikirim. Nama kota umum di kata kunci dipindah ke filter kota. Ide dari community-portals ai-job-search. Pantau otomatis: `/loker pantau <kata kunci>` (maks 10, disimpan di kv `loker_pantau`), `/loker lepas <nomor>`, `/loker cek`; dicek tiap 3 jam 06.00-24.00 WIB (jendela 3 hari), lowongan baru dirangkum dan dikirim sebagai pesan sendiri, terpisah dari Radar. Lowongan yang sudah dikirim atau dilihat lewat `/loker` dicatat di tabel `loker_dilihat` supaya tidak dikirim ulang |
 | `src/markas-api.ts` | snapshot dan SSE untuk Markas, `POST /api/lapor` untuk bot TK |
 | `src/server.ts` | server HTTP `127.0.0.1:20130` (tanpa port publik) |
 | `src/penjadwal.ts` | tugas berkala (brief, Radar, logbook cadangan, mingguan) |
@@ -33,7 +34,7 @@ Node 24, TypeScript dijalankan langsung oleh Node (type stripping, tanpa build),
 1. Pasang versi yang dipin: `npm i -g 9router@0.5.123`.
 2. Jalankan `9router --host 127.0.0.1 --no-browser`, buka dashboard di `http://127.0.0.1:20128/dashboard`.
 3. Providers: sambungkan **Codex** (login akun ChatGPT), lalu di Combos buat combo `gpt` berisi model GPT yang mau dipakai (misalnya `cx/gpt-6.1-terra`, `cx/gpt-6.2-sol`). Bot hanya memakai combo ini; MITM dan tunnel jangan diaktifkan.
-4. API Keys: satu key per modul, isi ke `AI_KEY_<MODUL>`: `bot-chat`, `bot-keuangan`, `bot-jadwal`, `bot-logbook`, `bot-radar`. Modul `brief` tidak memanggil AI.
+4. API Keys: satu key per modul, isi ke `AI_KEY_<MODUL>`: `bot-chat`, `bot-keuangan`, `bot-jadwal`, `bot-logbook`, `bot-radar`, `bot-loker`. Modul `brief` tidak memanggil AI.
 
 ## Menjalankan
 
@@ -53,7 +54,7 @@ Cek tipe: `npm run check`. Test: `npm test`.
 
 Pesan dari chat selain milik pemilik, atau dari grup, diabaikan tanpa balasan.
 
-Urutan pesan teks di `core.ts`: perintah `/...`, jawaban konfirmasi (ya/oke/tidak), koreksi draft logbook, perintah bebas ("rekap dong", "batal yg tadi"), tambah jadwal, catatan uang, catatan logbook, baca jadwal, lalu chat AI. Kalau sampai ke chat AI tapi kalimatnya sebenarnya minta fitur bot ("kasih ringkasan hari ini dong", "bot aman semua ga?", "senin ketemuan pak budi jam 10, catet ya"), AI membalas `PERINTAH: ...` dan bot langsung menjalankannya. Yang boleh hanya perintah baca (`/rekap`, `/jadwal`, `/brief`, `/logbook`, `/radar`, `/status`, `/token`) dan `tambah jadwal` (tetap lewat konfirmasi); menghapus data (`/batal`, `/logbook batal`) tidak bisa lewat jalur ini.
+Urutan pesan teks di `core.ts`: perintah `/...`, jawaban konfirmasi (ya/oke/tidak), koreksi draft logbook, perintah bebas ("rekap dong", "batal yg tadi"), tambah jadwal, catatan uang, catatan logbook, baca jadwal, lalu chat AI. Kalau sampai ke chat AI tapi kalimatnya sebenarnya minta fitur bot ("kasih ringkasan hari ini dong", "bot aman semua ga?", "senin ketemuan pak budi jam 10, catet ya"), AI membalas `PERINTAH: ...` dan bot langsung menjalankannya. Yang boleh hanya perintah baca (`/rekap`, `/jadwal`, `/brief`, `/logbook`, `/radar`, `/loker`, `/status`, `/token`) dan `tambah jadwal` (tetap lewat konfirmasi); menghapus data (`/batal`, `/logbook batal`) tidak bisa lewat jalur ini.
 
 ## Keuangan
 

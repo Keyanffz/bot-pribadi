@@ -79,6 +79,10 @@ db.exec(`
     token INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS token_pakai_waktu ON token_pakai (waktu);
+  CREATE TABLE IF NOT EXISTS loker_dilihat (
+    slug TEXT PRIMARY KEY,
+    dilihat_ms INTEGER NOT NULL
+  );
 `);
 
 // Kolom tambahan untuk DB lama (CREATE TABLE IF NOT EXISTS tidak menambah kolom).

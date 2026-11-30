@@ -6,6 +6,7 @@ import { bacaJadwal, tambahJadwal } from "./jadwal.ts";
 import { batal, catat, rekap } from "./keuangan.ts";
 import { jawabKonfirmasi } from "./konfirmasi.ts";
 import { catatKegiatan, koreksiDraft, perintahLogbook, simpanFoto } from "./logbook.ts";
+import { cariLoker, putaranLoker, ubahPantau } from "./loker.ts";
 import { mintaEdit, mintaGambar, perintahBebas } from "./niat.ts";
 import { putaranRadar, teratasRadar } from "./radar.ts";
 import { perintahSetel } from "./setel.ts";
@@ -33,6 +34,13 @@ const HELP = `Halo! Ketik biasa saja, aku yang memilah.
 📡 Radar
 • /radar — 10 temuan teratas 24 jam
 • /radar cek — cari sekarang
+
+💼 Lowongan
+• /loker <kata kunci> — dicari lalu dirangkum AI, mis. /loker magang frontend semarang
+• /loker <kata kunci> | <permintaan> — mis. /loker intern web jogja | jelaskan syaratnya
+• atau bilang biasa: "cariin magang web di semarang, yang dibayar aja"
+• /loker pantau <kata kunci> — lowongan baru dikirim otomatis tiap 3 jam (pesan sendiri, terpisah dari Radar)
+• /loker pantau — daftar pantau, /loker lepas <nomor>, /loker cek — cek sekarang
 
 🎨 Gambar
 • "bikinin gambar kucing pakai topi" atau /gambar <deskripsi>
@@ -65,7 +73,7 @@ async function batalTerakhir(teks: string): Promise<string> {
 // Hanya perintah baca atau yang lewat konfirmasi; hapus data (/batal, /logbook batal) tidak boleh.
 const PERINTAH_AI = /^PERINTAH:\s*`?([^`\n]+)`?\s*$/im;
 const BOLEH_AI =
-  /^(\/(rekap|jadwal|brief|radar|status|token|bantuan|setel)\b|\/logbook(\s+(draft|buat|kemarin))?$|tambah jadwal\s)/i;
+  /^(\/(rekap|jadwal|brief|radar|loker|status|token|bantuan|setel)\b|\/logbook(\s+(draft|buat|kemarin))?$|tambah jadwal\s)/i;
 
 async function chatAtauPerintah(input: string, kutipan?: string): Promise<string> {
   const balas = await chat(input, kutipan);
@@ -101,6 +109,22 @@ async function jawab(input: string, kutipan?: string): Promise<string> {
     case "/radar":
       if (arg === "cek") return sambil("radar", "mencari promo dan model gratis", putaranRadar);
       return teratasRadar(10) ?? "Belum ada temuan Radar dalam 24 jam.";
+    case "/loker":
+    case "/magang": {
+      const [sub = "", ...kata] = arg.split(" ");
+      if (perintah.toLowerCase() === "/loker" && (sub === "pantau" || sub === "lepas")) return ubahPantau(sub, kata.join(" "));
+      if (perintah.toLowerCase() === "/loker" && arg === "cek")
+        return sambil("loker", "memantau lowongan", putaranLoker).catch((err) => {
+          console.error(err);
+          return "Cek loker gagal (freehire.me tidak bisa dihubungi). Coba lagi nanti.";
+        });
+      return sambil("loker", "mencari lowongan", () =>
+        cariLoker(perintah.toLowerCase() === "/magang" ? `magang ${arg}`.trim() : arg),
+      ).catch((err) => {
+        console.error(err);
+        return "Pencarian lowongan gagal (freehire.me tidak bisa dihubungi). Coba lagi nanti.";
+      });
+    }
   }
 
   const konfirmasi = (await jawabKonfirmasi(input)) ?? (await koreksiDraft(input));

@@ -35,7 +35,7 @@ export type Snapshot = {
 };
 
 export function ruangBot(nama: string): Ruang {
-  if (nama === "radar") return "radar";
+  if (nama === "radar" || nama === "loker") return "radar";
   if (nama === "tk" || nama.startsWith("tk-")) return "tk";
   return "pribadi";
 }
