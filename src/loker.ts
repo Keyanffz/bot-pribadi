@@ -5,6 +5,7 @@
 import { BatasTokenError, complete } from "./ai.ts";
 import { db, getKv, setKv } from "./db.ts";
 import { kirimPemilik } from "./kirim.ts";
+import { grafikTren, type Peringkat } from "./loker-tren.ts";
 import { daftarTugas } from "./penjadwal.ts";
 import { sambil } from "./status.ts";
 import { menitWIB, tanggalWIB } from "./waktu.ts";
@@ -86,7 +87,9 @@ export function pisahPermintaan(arg: string): { kueri: string; permintaan: strin
   return { kueri: kueri.trim(), permintaan: sisa.join("|").trim() || PERMINTAAN_BAWAAN };
 }
 
-async function ambil(kueri: string, o: { hari: number; limit: number }): Promise<{ data: Loker[]; total: number }> {
+async function ambil(kueri: string, o: {
+  hari: number; limit: number; tipe?: "contract" | "internship"; skills?: string[];
+}): Promise<{ data: Loker[]; total: number }> {
   const { q, kota } = pisahKota(kueri);
   // cities dan countries dihitung OR oleh freehire, jadi kalau ada kota, countries tidak dikirim.
   const qs = new URLSearchParams({
@@ -95,6 +98,8 @@ async function ambil(kueri: string, o: { hari: number; limit: number }): Promise
     posted_within_days: String(o.hari),
     description_format: "text",
     ...(kota ? { cities: kota } : { countries: "ID" }),
+    ...(o.tipe ? { employment_type: o.tipe } : {}),
+    ...(o.skills?.length ? { skills: o.skills.join(",") } : {}),
   });
   // Endpoint agent = hasil sama dengan pencarian web, tapi deskripsinya utuh (untuk dibaca AI).
   const res = await fetch(`${API}/api/v1/agent/jobs/search?${qs}`, { signal: AbortSignal.timeout(30_000) });
@@ -141,14 +146,58 @@ async function rangkum(kepala: string, kueri: string, data: Loker[], permintaan:
   }
 }
 
-export async function cariLoker(arg: string): Promise<string> {
+export async function cariLoker(arg: string, kontrak = false): Promise<string> {
   const { kueri, permintaan } = pisahPermintaan(arg);
+  if (!kueri && kontrak) return 'Ketik kata kuncinya, mis. "/freelance frontend" atau "/freelance desain grafis jakarta".';
   if (!kueri) return 'Ketik kata kuncinya, mis. "/loker magang frontend semarang" atau "/loker intern web | jelaskan syaratnya".';
-  const { data, total } = await ambil(kueri, { hari: HARI, limit: JUMLAH });
-  if (data.length === 0) return formatLoker(data, total, kueri);
+  const { data, total } = await ambil(kueri, { hari: HARI, limit: JUMLAH, tipe: kontrak ? "contract" : undefined });
+  const jenis = kontrak ? "Lowongan freelance/kontrak" : "Lowongan";
+  if (data.length === 0) {
+    if (kontrak) return `Tidak ada lowongan freelance/kontrak "${kueri}" dalam ${HARI} hari terakhir. Coba kata kunci atau kota lain.`;
+    return formatLoker(data, total, kueri);
+  }
   // Yang sudah Key lihat di sini tidak dikirim lagi oleh pantau otomatis.
   tandai(data);
-  return rangkum(`Lowongan "${kueri}" (${data.length} dari ${total}, ${HARI} hari terakhir)`, kueri, data, permintaan);
+  return rangkum(`${jenis} "${kueri}" (${data.length} dari ${total}, ${HARI} hari terakhir)`, kueri, data, permintaan);
+}
+
+export async function lowonganUntukCV(kueri: string, skills: string[]): Promise<string> {
+  const magang = /\b(intern|internship|magang)\b/gi;
+  const posisi = kueri.replace(magang, " ").replace(/\s+/g, " ").trim();
+  const opsi = { hari: HARI, limit: 5, tipe: posisi !== kueri ? "internship" as const : undefined };
+  let { data } = await ambil(posisi || kueri, { ...opsi, skills });
+  const pakaiSkill = data.length > 0 && skills.length > 0;
+  if (!data.length && skills.length) ({ data } = await ambil(posisi || kueri, opsi));
+  if (!data.length) return `Belum ada lowongan "${kueri}" dalam ${HARI} hari terakhir di freehire.`;
+  tandai(data);
+  return `Lowongan terkait "${kueri}" di freehire${pakaiSkill ? " (disaring dengan skill dari CV)" : ""}\n\n${daftarMentah(data)}`;
+}
+
+const angka = (n: number) => n.toLocaleString("id-ID");
+
+export async function trenLoker(): Promise<{ teks: string; gambar?: Uint8Array }> {
+  const qs = new URLSearchParams({ countries: "ID", countries_only: "true", posted_within_days: String(HARI) });
+  const res = await fetch(`${API}/api/v1/jobs/facets?${qs}`, { signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`freehire ${res.status}`);
+  const { data } = await res.json() as { data: { total: number; facets: Record<string, Record<string, number>> } };
+  const dimensi = [
+    ["skills", "Skill"], ["category", "Kategori posisi"], ["cities", "Kota"],
+  ] as const;
+  const grup: Peringkat[] = dimensi.map(([kunci, judul]) => ({
+    judul,
+    peringkat: Object.entries(data.facets[kunci] ?? {})
+      .filter(([nama, jumlah]) => nama !== "other" && Number.isSafeInteger(jumlah) && jumlah > 0)
+      .sort(([a, n], [b, m]) => m - n || a.localeCompare(b, "id"))
+      .slice(0, 5)
+      .map(([nama, jumlah]) => ({ nama: nama.replaceAll("_", " "), jumlah })),
+  }));
+  const judul = "Tren lowongan Indonesia";
+  const sumber = `freehire · ${HARI} hari terakhir · ${angka(data.total)} lowongan`;
+  if (!grup.some((g) => g.peringkat.length)) return { teks: `${judul}\n${sumber}\n\nBelum ada data peringkat.` };
+  const teks = [judul + "\n" + sumber, ...grup.map(({ judul, peringkat }) =>
+    `${judul}\n${peringkat.map(({ nama, jumlah }) => `• ${nama} (${angka(jumlah)})`).join("\n") || "Belum ada data."}`,
+  )].join("\n\n");
+  return { teks, gambar: await grafikTren(judul, sumber, grup).catch(() => undefined) };
 }
 
 // ---- Pantau otomatis ----

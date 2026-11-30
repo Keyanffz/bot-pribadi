@@ -18,6 +18,7 @@ command -v node >/dev/null && command -v npm >/dev/null || { echo "node/npm tida
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' || { echo "Butuh Node 24+." >&2; exit 1; }
 # 9router butuh ffmpeg untuk transkrip pesan suara (Codex Transcription).
 command -v ffmpeg >/dev/null || apt-get install -y --no-install-recommends ffmpeg
+command -v pdftoppm >/dev/null || apt-get install -y --no-install-recommends poppler-utils
 # Radar mencari di X/Threads lewat Chromium versi headless (playwright-core memakai /usr/bin/chromium-headless-shell).
 command -v chromium-headless-shell >/dev/null || apt-get install -y --no-install-recommends chromium-headless-shell
 if ss -ltnH 'sport = :20128' | grep -v '127.0.0.1:20128' | grep -q .; then

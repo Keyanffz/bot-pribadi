@@ -32,7 +32,7 @@ const PROMPT_AI = `Kamu mengurai catatan keuangan berbahasa Indonesia. Balas HAN
 Pesan bisa berisi satu atau beberapa catatan pemasukan/pengeluaran (sering dari pesan suara, angka ditulis dengan kata):
 {"transaksi":[{"jenis":"masuk"|"keluar","jumlah":<rupiah, bilangan bulat>,"kategori":"<kategori>","keterangan":"<2-5 kata>"}, ...]}
 Kategori masuk: ${Object.keys(KATEGORI_MASUK).join(", ")}. Kategori keluar: ${Object.keys(KATEGORI_KELUAR).join(", ")}, lainnya.
-Masukkan hanya transaksi yang jumlahnya jelas. Kalau bukan catatan keuangan atau tidak ada jumlah yang jelas: {"transaksi":[]}`;
+Masukkan hanya transaksi yang sudah terjadi dan jumlahnya jelas. Abaikan nominal untuk harga pembanding, perkiraan, rencana, atau syarat dalam permintaan lain. Kalau bukan catatan keuangan atau tidak ada jumlah yang jelas: {"transaksi":[]}`;
 
 function validasi(data: unknown): Transaksi | undefined {
   if (typeof data !== "object" || data === null) return undefined;
@@ -64,9 +64,9 @@ export function bacaDaftar(data: unknown): Transaksi[] {
   return Array.isArray(daftar) ? daftar.slice(0, 10).map(validasi).filter((t) => t !== undefined) : [];
 }
 
-export async function catat(teks: string): Promise<string | undefined> {
-  const t = parseUang(teks);
-  const daftar = t ? [t] : mungkinUang(teks) ? await uraiDenganAI(teks) : [];
+export async function catat(teks: string, lewatChat = false): Promise<string | undefined> {
+  const t = lewatChat ? undefined : parseUang(teks);
+  const daftar = t ? [t] : lewatChat || mungkinUang(teks) ? await uraiDenganAI(teks) : [];
   if (daftar.length === 0) return undefined;
   for (const x of daftar) insert.run(x.jenis, x.jumlah, x.kategori, x.keterangan, t ? "parser" : "ai");
   if (daftar.length === 1) return `Dicatat: ${teksTransaksi(daftar[0]!)}.\n/batal untuk menghapus.`;

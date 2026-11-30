@@ -26,6 +26,10 @@ const KASUS: [string, string][] = [
   ["makan siang 15rb sama es teh 5rb", "lain"],
 
   ["tadi ngajar Dev 3 materi routing", "logbook"],
+  ["tadi belajar dari https://contoh.id/?topik=css", "logbook"],
+  ["tadi yang kamu maksud yang mana?", "lain"],
+  ["tadi kamu bilang pakai Node 24", "lain"],
+  ["tadi maksudnya gimana", "lain"],
   ["td ngajar dev 3 materi middleware", "logbook"],
   ["tdi bantu mahasiswa debug laravel", "logbook"],
   ["hari ini ngajar kelas dev 2 tentang migration", "logbook"],

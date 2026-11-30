@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-process.env.TELEGRAM_TOKEN ??= "uji";
+process.env.TELEGRAM_TOKEN = "123:uji";
 process.env.TELEGRAM_OWNER_CHAT_ID ??= "1";
-const { kelompokkan } = await import("./telegram.ts");
+process.env.DB_PATH = ":memory:";
+const { idGambarBalasan, kelompokkan } = await import("./telegram.ts");
 
 const chat = { id: 1, type: "private" };
 const foto = (id: number, grup?: string, caption?: string) => ({
@@ -21,4 +22,11 @@ test("foto satu album digabung, pesan lain tetap terpisah", () => {
     foto(6),
   ]);
   assert.deepEqual(g.map((x) => [x.updateId, x.msgs.length]), [[1, 1], [4, 3], [5, 1], [6, 1]]);
+});
+
+test("reply gambar buatan bot memilih foto terbesar", () => {
+  const msg = { from: { id: 123 }, caption: "🎨 kucing", photo: [{ file_id: "kecil" }, { file_id: "besar" }] };
+  assert.equal(idGambarBalasan(msg), "besar");
+  assert.equal(idGambarBalasan({ ...msg, from: { id: 1 } }), undefined);
+  assert.equal(idGambarBalasan({ ...msg, caption: "Tren lowongan" }), undefined);
 });

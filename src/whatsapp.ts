@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { DisconnectReason, downloadMediaMessage, jidNormalizedUser, type WAMessage, type WASocket } from "baileys";
 import { getKv, setKv } from "./db.ts";
 import { kirimPemilik } from "./kirim.ts";
+import { jenisDokumenCV } from "./niat.ts";
 import { lapor } from "./status.ts";
 import { bukaSoket, jidNomor } from "./wa-soket.ts";
 
@@ -47,15 +48,28 @@ function kirim(jid: string, teks: string, gambar?: Uint8Array): Promise<void> {
 
 async function terima(msg: WAMessage, penangan: Penangan): Promise<void> {
   if (msg.key.fromMe || !msg.message || !msg.key.remoteJid || !pemilik(msg)) return;
-  const m = msg.message;
-  const teks = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? "";
-  const q = m.extendedTextMessage?.contextInfo?.quotedMessage;
+  const m = msg.message.documentWithCaptionMessage?.message ?? msg.message;
+  const dokumen = m.documentMessage;
+  const teks = m.conversation ?? m.extendedTextMessage?.text ?? m.imageMessage?.caption ?? dokumen?.caption ?? "";
+  const jenis = dokumen && jenisDokumenCV(dokumen.mimetype ?? undefined, dokumen.fileName ?? undefined, teks);
+  const konteks = (m.extendedTextMessage ?? m.audioMessage)?.contextInfo;
+  const q = konteks?.quotedMessage;
   const kutipan = (q?.conversation ?? q?.extendedTextMessage?.text ?? q?.imageMessage?.caption) || undefined;
+  const pengirimKutipan = konteks?.participant && jidNormalizedUser(konteks.participant);
+  const dariBot = [sock?.user?.id, sock?.user?.lid].some((jid) => jid && jidNormalizedUser(jid) === pengirimKutipan);
+  const gambarBalasan = dariBot && q?.imageMessage?.caption?.startsWith("🎨 ")
+    ? () => downloadMediaMessage({ key: { remoteJid: msg.key.remoteJid, id: konteks?.stanzaId, fromMe: true }, message: q }, "buffer", {})
+    : undefined;
   const foto = m.imageMessage ? new Uint8Array(await downloadMediaMessage(msg, "buffer", {})) : undefined;
   const suara = m.audioMessage ? new Uint8Array(await downloadMediaMessage(msg, "buffer", {})) : undefined;
-  if (!teks && !foto && !suara) return;
+  if (!teks && !foto && !suara && !jenis) return;
   lapor("whatsapp", "kerja", "memproses pesan");
-  const balasan = await penangan({ teks, foto: foto ? [foto] : undefined, suara: suara && { data: suara, nama: "suara.ogg" }, kutipan });
+  const balasan = await penangan({
+    teks, foto: foto ? [foto] : undefined, suara: suara && { data: suara, nama: "suara.ogg" }, kutipan, gambarBalasan,
+    dokumenCV: jenis && dokumen ? {
+      jenis, ukuran: Number(dokumen.fileLength ?? 0), unduh: () => downloadMediaMessage({ ...msg, message: m }, "buffer", {}),
+    } : undefined,
+  });
   await kirim(msg.key.remoteJid, balasan.teks, balasan.gambar);
   lapor("whatsapp", "nganggur", "tersambung");
 }

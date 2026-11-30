@@ -10,9 +10,9 @@ Node 24, TypeScript dijalankan langsung oleh Node (type stripping, tanpa build),
 |---|---|
 | `src/main.ts` | titik masuk: Telegram, server lokal, penjadwal tiap menit, WA (opsional) |
 | `src/core.ts` | logika inti, tidak tahu saluran apa yang dipakai (`handlePesan`) |
-| `src/telegram.ts` | saluran Telegram (long polling, hanya chat ID pemilik, teks, foto, dan pesan suara) |
+| `src/telegram.ts` | saluran Telegram (long polling, hanya chat ID pemilik, teks, foto, PDF, dan pesan suara) |
 | `src/whatsapp.ts`, `src/wa-soket.ts` | saluran WhatsApp (Baileys), hanya nomor pemilik |
-| `src/chat.ts` | modul chat AI, riwayat 20 pesan terakhir (semua pesan dan balasan bot, bercap waktu), bisa melihat jadwal 14 hari ke depan dan catatan logbook hari ini |
+| `src/chat.ts` | modul chat AI, riwayat 12 putaran terakhir (pesan dan balasan bot, bercap waktu), bisa melihat jadwal 14 hari ke depan dan catatan logbook hari ini |
 | `src/parse-uang.ts`, `src/keuangan.ts` | catatan keuangan, `/rekap`, `/batal` |
 | `src/google.ts`, `src/jadwal.ts`, `src/slot.ts` | Google Calendar, slot kosong |
 | `src/brief.ts` | brief pagi 06.00 WIB |
@@ -54,7 +54,15 @@ Cek tipe: `npm run check`. Test: `npm test`.
 
 Pesan dari chat selain milik pemilik, atau dari grup, diabaikan tanpa balasan.
 
-Urutan pesan teks di `core.ts`: perintah `/...`, jawaban konfirmasi (ya/oke/tidak), koreksi draft logbook, perintah bebas ("rekap dong", "batal yg tadi"), tambah jadwal, catatan uang, catatan logbook, baca jadwal, lalu chat AI. Kalau sampai ke chat AI tapi kalimatnya sebenarnya minta fitur bot ("kasih ringkasan hari ini dong", "bot aman semua ga?", "senin ketemuan pak budi jam 10, catet ya"), AI membalas `PERINTAH: ...` dan bot langsung menjalankannya. Yang boleh hanya perintah baca (`/rekap`, `/jadwal`, `/brief`, `/logbook`, `/radar`, `/loker`, `/status`, `/token`) dan `tambah jadwal` (tetap lewat konfirmasi); menghapus data (`/batal`, `/logbook batal`) tidak bisa lewat jalur ini.
+Kamu bisa kasih konteks dan permintaan dalam satu pesan. Misalnya, "Tadi habis rapat kampus. Aku masih ada kelas sampai sore, jadi cariin magang frontend remote di Semarang yang dibayar." Chat AI membaca pesan utuh dan riwayat, lalu menjalankan fitur dengan detail yang relevan. Kalau ada detail wajib yang kurang, bot menanyakan detail itu saja. Pesan singkat seperti "bensin 20rb" tetap langsung dicatat. Jadwal baru dan perubahan pengaturan tetap perlu balasan ya/tidak. Jawaban AI boleh memicu fitur lewat satu baris `PERINTAH: ...` yang isinya masuk daftar perintah di `core.ts`.
+
+Untuk revisi gambar, reply foto buatan bot dengan instruksi seperti "ganti background jadi hijau".
+
+## Lowongan
+
+- `/freelance frontend semarang` mencari lowongan bertipe kontrak di freehire. Bisa ditambah `| <permintaan>` seperti `/loker`.
+- Kirim CV dalam PDF langsung, atau kirim hingga lima foto dengan caption seperti "tolong review CV ini" atau `/cv`. Maksimal 10 MB per kiriman. Bot membaca hingga lima halaman PDF dan mengirimnya ke model vision modul AI loker. CV PDF perlu `pdftoppm` dari paket `poppler-utils`. Freehire menerima kata kunci posisi dan skill hasil review untuk mencari lowongan.
+- `/loker tren` menampilkan lima skill, kategori posisi, dan kota teratas dari lowongan Indonesia di freehire selama 14 hari terakhir. Grafik PNG memakai FFmpeg dengan decoder `librsvg`, dengan peringkat teks sebagai cadangan.
 
 ## Keuangan
 

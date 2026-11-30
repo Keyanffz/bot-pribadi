@@ -1,6 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { config } from "./config.ts";
+import type { Balasan, Masukan } from "./core.ts";
 import { getKv, setKv } from "./db.ts";
+import { jenisDokumenCV } from "./niat.ts";
 import { lapor } from "./status.ts";
 
 type Update = {
@@ -13,14 +15,12 @@ type Update = {
     media_group_id?: string;
     voice?: { file_id: string };
     audio?: { file_id: string; file_name?: string };
-    reply_to_message?: { text?: string; caption?: string };
+    document?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
+    reply_to_message?: { from?: { id: number }; text?: string; caption?: string; photo?: { file_id: string }[] };
   };
 };
 
 type Msg = NonNullable<Update["message"]>;
-
-export type Pesan = { teks: string; foto?: Uint8Array[]; suara?: { data: Uint8Array; nama: string }; kutipan?: string };
-export type Balasan = { teks: string; gambar?: Uint8Array };
 
 type ApiResponse<T> = { ok: boolean; result: T; description?: string };
 
@@ -86,7 +86,12 @@ export function kelompokkan(updates: Update[]): { updateId: number; msgs: Msg[] 
   return hasil;
 }
 
-export async function poll(onPesan: (pesan: Pesan) => Promise<Balasan>): Promise<never> {
+export function idGambarBalasan(dibalas: Msg["reply_to_message"]): string | undefined {
+  const botId = Number(config.telegramToken.split(":")[0]);
+  if (dibalas?.from?.id === botId && dibalas?.caption?.startsWith("🎨 ")) return dibalas.photo?.at(-1)?.file_id;
+}
+
+export async function poll(onPesan: (pesan: Masukan) => Promise<Balasan>): Promise<never> {
   let offset = Number(getKv("telegram_offset") ?? 0);
   for (;;) {
     lapor("telegram", "nganggur", "menunggu pesan");
@@ -119,18 +124,23 @@ export async function poll(onPesan: (pesan: Pesan) => Promise<Balasan>): Promise
       const foto = msgs.flatMap((m) => m.photo?.slice(-1) ?? []);
       const teks = msgs.map((m) => m.text ?? m.caption ?? "").find(Boolean) ?? "";
       const suara = msg.voice ?? msg.audio;
-      if (!teks && foto.length === 0 && !suara) continue;
+      const dokumen = msg.document;
+      const jenis = dokumen && jenisDokumenCV(dokumen.mime_type, dokumen.file_name, teks);
+      if (!teks && foto.length === 0 && !suara && !jenis) continue;
 
       lapor("telegram", "kerja", "memproses pesan");
       call("sendChatAction", { chat_id: msg.chat.id, action: "typing" }).catch(() => {});
       let reply: Balasan;
       try {
         const dibalas = msg.reply_to_message;
+        const gambarId = idGambarBalasan(dibalas);
         reply = await onPesan({
           teks,
           foto: foto.length ? await Promise.all(foto.map((f) => unduh(f.file_id))) : undefined,
           suara: suara && { data: await unduh(suara.file_id), nama: msg.audio?.file_name ?? "suara.ogg" },
           kutipan: (dibalas?.text ?? dibalas?.caption) || undefined,
+          gambarBalasan: gambarId ? () => unduh(gambarId) : undefined,
+          dokumenCV: jenis && dokumen ? { jenis, ukuran: dokumen.file_size, unduh: () => unduh(dokumen.file_id) } : undefined,
         });
       } catch (err) {
         console.error(err);

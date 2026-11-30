@@ -28,10 +28,22 @@ const LOG_TADI = /^(tadi|td|tdi)\s/i;
 const LOG_LAMPAU = /^(barusan|abis|habis|hari ini|pagi ini|pagi tadi|siang ini|siang tadi|sore ini|sore tadi)\s/i;
 const KEGIATAN =
   /\b(ngajar|mengajar|bantu|bantuin|membantu|rapat|meeting|review|koreksi|ngoreksi|menilai|asistensi|mentoring|bimbingan|diskusi|presentasi|debug|ngoding|coding|ngerjain|mengerjakan|nyiapin|menyiapkan|bikin|membuat|belajar|riset|nulis|menulis|dokumentasi|deploy)\b/i;
+const RUJUK_OBROLAN = /^(?:tadi|td|tdi)\s+(?:(?:(?:yang|yg)\s+)?(?:kamu|lu|lo|kau)|(?:soal\s+)?(?:yang|yg)\s+(?:pertama|kedua|ketiga|terakhir|itu|ini|sebelumnya)|apa|gimana|kenapa|kok|maksudnya)\b/i;
+
+export function perluKonteks(teks: string): boolean {
+  return teks.length > 120 || RUJUK_OBROLAN.test(teks) || /[.!?]\s+\S|\n\s*\S/.test(teks)
+    || /^(?:(?:kalau|kalo)\s+)?(?:yang|yg|opsi|pilihan|nomor)\s/i.test(teks)
+    || /[,;]\s*(?:tolong|coba|terus|lalu|sekarang|cari(?:in|kan)?|bikin(?:in)?|buat(?:in|kan)?|catat)\b/i.test(teks)
+    || /\b(?:loker|lowongan|magang|internship|freelance|radar|cv)\b/i.test(teks);
+}
+
+export const mintaCatatLogbook = (teks: string): boolean => LOG_AWALAN.test(teks);
 
 // Uang dicek lebih dulu di core.ts, jadi "tadi beli bensin 20rb" tetap masuk keuangan.
 export function catatanLogbook(teks: string): boolean {
-  return LOG_AWALAN.test(teks) || LOG_TADI.test(teks) || (LOG_LAMPAU.test(teks) && KEGIATAN.test(teks));
+  if (mintaCatatLogbook(teks)) return true;
+  if (teks.endsWith("?") || RUJUK_OBROLAN.test(teks)) return false;
+  return LOG_TADI.test(teks) || (LOG_LAMPAU.test(teks) && KEGIATAN.test(teks));
 }
 
 export type PerintahBebas = { perintah: "rekap"; periode: "minggu" | "bulan" } | { perintah: "batal" };
@@ -55,10 +67,15 @@ const MINTA_GAMBAR =
   /^(\/gambar\b|(tolong\s+|coba\s+|bisa\s+|boleh\s+)*(bikin|bikinin|buat|buatin|buatkan|generate|gambarin|gambarkan|lukis|lukiskan)\s+(aku\s+|saya\s+|dong\s+)*(sebuah\s+|satu\s+)?(gambar|foto|ilustrasi|logo|poster|image|wallpaper|stiker)\b|(gambarin|gambarkan|lukiskan)\s)/i;
 
 // Keterangan foto yang minta foto itu diubah ("ganti background jadi hijau"), bukan catatan logbook.
-const MINTA_EDIT = /^(tolong\s+|coba\s+)*(edit|editin|ubah|ubahin|ganti|gantiin|jadiin|jadikan|hapus|hilangkan|hilangin|tambahin|tambahkan|warnain|warnai|perbaiki|benerin)\s/i;
+const MINTA_EDIT = /^(tolong\s+|coba\s+|bisa\s+|boleh\s+)*(edit|editin|revisi|ubah|ubahin|ganti|gantiin|jadiin|jadikan|hapus|hilangkan|hilangin|tambahin|tambahkan|warnain|warnai|perbaiki|benerin|bikin ulang|buat ulang)\s/i;
+const EDIT_LANJUTAN = /^(?:(?:yang\s+)?(?:ini|itu|tadi)[,\s]+)?(?:lebih\s+|kurangin\s+|(?:dibuat|dibikin)\s+(?:lebih|jadi)\s+|(?:background|latar|warna)(?:nya)?\s+jadi\s+)/i;
 
 export function mintaEdit(teks: string): string | undefined {
   return mintaGambar(teks) ?? (MINTA_EDIT.test(teks) ? teks.trim() : undefined);
+}
+
+export function mintaRevisi(teks: string): string | undefined {
+  return mintaEdit(teks) ?? (!teks.endsWith("?") && EDIT_LANJUTAN.test(teks) ? teks : undefined);
 }
 
 // "bikinin gambar kucing pakai topi" -> kalimat utuh jadi prompt (model gambar paham bahasa Indonesia).
@@ -67,3 +84,12 @@ export function mintaGambar(teks: string): string | undefined {
   const prompt = teks.replace(/^\/gambar\b/i, "").trim();
   return prompt || undefined;
 }
+
+export const MAKS_CV = 10 * 1024 * 1024;
+export const perintahCV = (teks: string): boolean => /^\/cv(?:@\w+)?(?:\s|$)/i.test(teks.trim());
+export const mintaReviewCV = (teks: string): boolean =>
+  perintahCV(teks) || /\b(?:review|cek|nilai|ulas|kritik|koreksi)\s+(?:isi\s+)?(?:cv|r[eé]sum[eé])\b/i.test(teks);
+export const jenisDokumenCV = (mime = "", nama = "", teks = ""): "pdf" | "foto" | undefined => {
+  if (mime === "application/pdf" || /\.pdf$/i.test(nama)) return "pdf";
+  if (mintaReviewCV(teks) && (/^image\/(jpeg|png|webp)$/i.test(mime) || /\.(jpe?g|png|webp)$/i.test(nama))) return "foto";
+};

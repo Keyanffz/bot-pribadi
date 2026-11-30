@@ -2,7 +2,10 @@ import { aiBaseUrl, aiKey, aiModel, aiReasoning, batasToken } from "./config.ts"
 import { lapor } from "./status.ts";
 import { catatToken, tokenHariIni } from "./token.ts";
 
-export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+type BagianPesan = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+export type ChatMessage =
+  | { role: "system" | "assistant"; content: string }
+  | { role: "user"; content: string | BagianPesan[] };
 
 type Completion = {
   model?: string;
@@ -70,11 +73,11 @@ export async function transkrip(audio: Uint8Array, namaFile = "suara.ogg"): Prom
 
 // Model gambar suka menambah baju, mempercantik wajah, dan menggeser komposisi. Aturan ini menahannya;
 // instruksi Key tetap dikirim utuh di bagian akhir, tanpa diterjemahkan.
-const ATURAN_EDIT = `Edit the attached photo. The instruction may be Indonesian: apply its meaning, never write it into the image. Filler like "bikinin gambar dari foto ini" just means "edit this photo".
+const ATURAN_EDIT = `Edit the attached image. The instruction may be Indonesian: apply its meaning, never write it into the image. Filler like "bikinin gambar dari foto ini" just means "edit this image".
 
 STRICT RULES
 1. The instruction is the only thing that may change. Everything else stays the same: subject, identity, face, skin tone, body shape, pose, expression, framing, camera angle, perspective, lens, depth of field, lighting, shadows, color grading, and every object or background element not mentioned.
-2. Keep it a photo, not an illustration: same realism, same detail, same grain and sharpness. No beautifying, no retouching, no recolor, no style change unless asked.
+2. Preserve the source medium and visual style: a photo stays a photo and an illustration stays an illustration. Keep the same realism, detail, grain, and sharpness. No beautifying, retouching, recolor, or style change unless asked.
 3. Clothing: keep the original clothes exactly. Never add layers, jackets, or accessories that were not there. Where skin is visible, keep the same amount visible; do not make the subject more covered or more modest than the original.
 4. Add nothing unrequested: no text, caption, logo, watermark, border, extra objects, or extra people.
 5. Do not crop, zoom, reframe, rotate, or change the aspect ratio or resolution.
@@ -83,6 +86,14 @@ STRICT RULES
 
 export function susunPromptEdit(instruksi: string): string {
   return `${ATURAN_EDIT}\n\nINSTRUCTION: ${instruksi.trim()}`;
+}
+
+export function dataUrlGambar(data: Uint8Array): string {
+  const bytes = Buffer.from(data);
+  let mime = "jpeg";
+  if (bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a") mime = "png";
+  if (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") mime = "webp";
+  return `data:image/${mime};base64,${bytes.toString("base64")}`;
 }
 
 // Gambar dari teks lewat /images/generations 9router (bawaan: GPT Image lewat login Codex, ganti lewat AI_MODEL_GAMBAR).
@@ -98,7 +109,7 @@ export async function buatGambar(prompt: string, asal?: Uint8Array): Promise<Uin
         prompt: asal ? susunPromptEdit(prompt) : prompt,
         n: 1,
         response_format: "b64_json",
-        ...(asal ? { image: `data:image/jpeg;base64,${Buffer.from(asal).toString("base64")}` } : { size: "1024x1024" }),
+        ...(asal ? { image: dataUrlGambar(asal) } : { size: "1024x1024" }),
       }),
       signal: AbortSignal.timeout(180_000),
     });
