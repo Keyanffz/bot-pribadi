@@ -1,0 +1,8 @@
+[Unit]
+Description=Pantau permintaan %i web TK dari bot-pribadi
+
+[Path]
+PathExists=/var/lib/keybot/aksi/%i-tk
+
+[Install]
+WantedBy=multi-user.target

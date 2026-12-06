@@ -1,0 +1,13 @@
+[Unit]
+Description=Aksi %i web TK
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=keynafz
+ExecStartPre=+/bin/rm -f /var/lib/keybot/aksi/%i-tk
+ExecStart=/usr/local/lib/bot-pribadi/tk-aksi.sh %i
+TimeoutStartSec=30min
+NoNewPrivileges=yes
+PrivateTmp=yes

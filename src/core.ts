@@ -12,7 +12,9 @@ import { MAKS_CV, mintaCatatLogbook, mintaEdit, mintaGambar, mintaRevisi, mintaR
 import { putaranRadar, teratasRadar } from "./radar.ts";
 import { perintahSetel } from "./setel.ts";
 import { sambil, teksStatus } from "./status.ts";
+import { perintahTk } from "./tk.ts";
 import { teksToken } from "./token.ts";
+import { teksServer } from "./vps.ts";
 import { tanggalWIB } from "./waktu.ts";
 
 const HELP = `Ketik biasa saja. Boleh kasih konteks dulu, lalu bilang apa yang kamu mau, misalnya "aku masih kuliah, coba cariin freelance frontend di Semarang yang bisa remote".
@@ -56,6 +58,9 @@ const HELP = `Ketik biasa saja. Boleh kasih konteks dulu, lalu bilang apa yang k
 
 ⚙️ Bot
 • /status — keadaan tiap modul
+• /server — kondisi VPS: uptime, RAM, disk, trafik, situs hidup/mati
+• /restart tk — restart container web TK (pakai konfirmasi)
+• /update tk — backup, tarik kode, build, dan migrate web TK (pakai konfirmasi)
 • /token — pemakaian token
 • /setel — ubah pengaturan (combo per modul, batas token, kueri radar, gaya jawaban), atau bilang biasa: "radar pakai combo gemini"
 
@@ -94,6 +99,8 @@ async function chatAtauPerintah(pesan: Masukan): Promise<Balasan> {
 }
 
 async function perintahTeks(input: string): Promise<string | undefined> {
+  const tk = perintahTk(input);
+  if (tk !== undefined) return tk;
   const [nama = "", ...sisa] = input.split(/\s+/);
   const perintah = nama.toLowerCase();
   const isi = sisa.join(" ");
@@ -110,6 +117,8 @@ async function perintahTeks(input: string): Promise<string | undefined> {
       return teksStatus();
     case "/token":
       return teksToken();
+    case "/server":
+      return teksServer();
     case "/jadwal":
       return (await sambil("jadwal", "membaca kalender", () => bacaJadwal(arg || "hari ini", true))) ?? "";
     case "/brief":

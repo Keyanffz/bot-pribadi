@@ -8,9 +8,10 @@ process.env.AI_KEY_LOKER = "uji-loker";
 process.env.AI_KEY_KEUANGAN = "uji-keuangan";
 process.env.AI_KEY_JADWAL = "uji-jadwal";
 process.env.DB_PATH = ":memory:";
+process.env.TK_HASIL_DIR = "/tidak-ada";
 const { simpanRiwayat } = await import("./chat.ts");
 const { handleText, handlePesan } = await import("./core.ts");
-const { db } = await import("./db.ts");
+const { db, getKv } = await import("./db.ts");
 const jawabanAI = (content: string) => Response.json({ choices: [{ message: { content } }] });
 
 test("chat memakai 12 putaran, quote aktual, dan balasan yang selesai lebih dulu", async (t) => {
@@ -155,4 +156,11 @@ test("permintaan tren dalam percakapan menjalankan fitur grafik", async (t) => {
   assert.match(balasan.teks, /Tren lowongan Indonesia[\s\S]+javascript \(2\)/);
   if (balasan.gambar) assert.equal(Buffer.from(balasan.gambar).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
   assert.equal(mock.mock.callCount(), 2);
+});
+
+test("jawaban AI tidak bisa memicu aksi TK", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => jawabanAI("PERINTAH: /update tk"));
+  assert.match(await handleText("tadi yang kamu bilang soal web tk, jalankan dong"), /perlu dijalankan langsung/);
+  assert.equal(getKv("pending:tk"), undefined);
+  assert.match(await handleText("/update tk"), /belum dipasang/);
 });
