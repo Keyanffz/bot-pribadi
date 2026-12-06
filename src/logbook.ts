@@ -583,10 +583,11 @@ function mingguKe(tanggal: string): string {
 
 export async function draftMingguan(): Promise<string> {
   const hariIni = tanggalWIB();
-  const senin = geserHari(hariIni, -((hariKe(hariIni) + 6) % 7));
+  // Minggu lalu, Senin sampai Minggu. Nomor minggunya tetap dihitung dari hari Jumat.
+  const senin = geserHari(hariIni, -((hariKe(hariIni) + 6) % 7) - 7);
   const harian = q.draftRentang.all(senin, geserHari(senin, 7)).map((r) => `${String(r.tanggal)}: ${String(r.isi)}`);
-  const n = mingguKe(hariIni);
-  if (harian.length === 0) return `Kegiatan Minggu ke-${n}: belum ada logbook harian minggu ini.`;
+  const n = mingguKe(geserHari(senin, 4));
+  if (harian.length === 0) return `Kegiatan Minggu ke-${n}: belum ada logbook harian di minggu itu.`;
   const isi = await complete(
     "logbook",
     [
@@ -605,7 +606,8 @@ Format teks biasa dengan judul bagian persis: Deskripsi Singkat, Capaian Kegiata
 daftarTugas({
   nama: "logbook-mingguan",
   modul: "logbook",
-  periode: (now) => (hariKe(tanggalWIB(now)) === 5 && menitWIB(now) >= 17 * 60 ? tanggalWIB(now) : undefined),
+  // Senin jam 10, supaya bahan akhir pekan (termasuk jejak laptop hari Minggu) sempat masuk.
+  periode: (now) => (hariKe(tanggalWIB(now)) === 1 && menitWIB(now) >= 10 * 60 ? tanggalWIB(now) : undefined),
   async jalan() {
     await kirimPemilik(await draftMingguan());
   },

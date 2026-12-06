@@ -7,7 +7,12 @@ import { test } from "node:test";
 process.env.TELEGRAM_TOKEN ??= "uji";
 process.env.TELEGRAM_OWNER_CHAT_ID ??= "1";
 process.env.DB_PATH = join(tmpdir(), `uji-logbook-${process.pid}.sqlite`);
+process.env.AI_KEY_LOGBOOK = "uji";
+process.env.LOGBOOK_MULAI = "2026-11-23";
 const { cariBaris, namaFoto } = await import("./logbook.ts");
+const { db } = await import("./db.ts");
+const { setPengirim } = await import("./kirim.ts");
+const { putar } = await import("./penjadwal.ts");
 
 test("nama file foto dokumentasi", () => {
   assert.equal(namaFoto("2026-11-27", 1, "tadi rapat sama dosen bahas progres"), "Dokumentasi Jumat 27 Nov - Rapat sama dosen bahas progres.jpg");
@@ -30,4 +35,27 @@ test("cari baris tanggal di sheet yang sudah disiapkan per minggu", () => {
   assert.deepEqual(cariBaris(isi, "2026-11-23"), { baris: 3, awalMinggu: 3 });
   assert.equal(cariBaris(isi, "2026-11-28"), undefined);
   assert.deepEqual(cariBaris([["Tanggal", "Kegiatan"], ["2026-11-27", ""]], "2026-11-27"), { baris: 1, awalMinggu: 1 });
+});
+
+test("rekap mingguan: Senin jam 10, merangkum Senin sampai Minggu sebelumnya", async (t) => {
+  const simpan = db.prepare("INSERT INTO logbook_draft (tanggal, isi, status) VALUES (?, '{}', 'draft')");
+  for (const tanggal of ["2026-11-29", "2026-11-30", "2026-12-05", "2026-12-06", "2026-12-07"]) simpan.run(tanggal);
+  let bahan = "";
+  t.mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) => {
+    bahan = JSON.parse(String(init?.body)).messages.at(-1).content;
+    return Response.json({ choices: [{ message: { content: "isi rekap" } }] });
+  });
+  const terkirim: string[] = [];
+  setPengirim(async (teks) => void terkirim.push(teks));
+  let sekarang = 0;
+  t.mock.method(Date, "now", () => sekarang);
+  const pada = (waktu: string) => putar((sekarang = Date.parse(`${waktu}+07:00`)));
+
+  await pada("2026-12-04T17:00:00");
+  await pada("2026-12-07T09:59:00");
+  assert.equal(terkirim.length, 0);
+  await pada("2026-12-07T10:00:00");
+  await pada("2026-12-07T10:01:00");
+  assert.deepEqual(terkirim, ["Kegiatan Minggu ke-2\n\nisi rekap"]);
+  assert.deepEqual(bahan.match(/^\d{4}-\d{2}-\d{2}/gm), ["2026-11-30", "2026-12-05", "2026-12-06"]);
 });
