@@ -21,7 +21,6 @@ export type OpsiKumpul = {
 
 const POLA_TK = /TK_TA8|TK Tarbiyathul/i;
 const KEDALAMAN_REPO = 3;
-const LEWATI_VAULT = new Set(["Inbox", "Templates", "_Umum"]);
 
 function awal(tanggal: string): string {
   return `${tanggal}T00:00:00+07:00`;
@@ -83,10 +82,11 @@ function kumpulCommit(o: OpsiKumpul, polaTk: RegExp): { commit: Jejak["commit"];
 function kumpulLog(o: OpsiKumpul, polaTk: RegExp): { log: Jejak["log"]; tk: boolean } {
   const log: Jejak["log"] = [];
   let tk = false;
-  if (!existsSync(o.vault)) return { log, tk };
-  for (const proyek of readdirSync(o.vault)) {
-    const file = join(o.vault, proyek, "_log.md");
-    if (LEWATI_VAULT.has(proyek) || !existsSync(file)) continue;
+  const akarProyek = join(o.vault, "Projects");
+  if (!existsSync(akarProyek)) return { log, tk };
+  for (const proyek of readdirSync(akarProyek)) {
+    const file = join(akarProyek, proyek, "Log", `${proyek} - Log ${o.tanggal.slice(0, 7)}.md`);
+    if (!existsSync(file)) continue;
     const baris = readFileSync(file, "utf8").split("\n");
     const i = baris.findIndex((b) => b.startsWith(`- ${o.tanggal}:`));
     if (i < 0) continue;

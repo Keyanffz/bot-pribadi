@@ -43,13 +43,13 @@ test("mengumpulkan commit, log vault, dan sesi kemarin; TK disamarkan", () => {
     ]);
 
     const vault = join(akar, "vault");
-    mkdirSync(join(vault, "Proyek A"), { recursive: true });
+    mkdirSync(join(vault, "Projects", "Proyek A", "Log"), { recursive: true });
     writeFileSync(
-      join(vault, "Proyek A", "_log.md"),
+      join(vault, "Projects", "Proyek A", "Log", "Proyek A - Log 2026-11.md"),
       "- 2026-11-23: kemarin lusa\n- 2026-11-24: bikin login\n  - test 5 lulus\n- 2026-11-25: hari ini\n",
     );
-    mkdirSync(join(vault, "TK Tarbiyathul Athfal 8"), { recursive: true });
-    writeFileSync(join(vault, "TK Tarbiyathul Athfal 8", "_log.md"), "- 2026-11-24: absensi guru Bu Siti\n");
+    mkdirSync(join(vault, "Projects", "TK Tarbiyathul Athfal 8", "Log"), { recursive: true });
+    writeFileSync(join(vault, "Projects", "TK Tarbiyathul Athfal 8", "Log", "TK Tarbiyathul Athfal 8 - Log 2026-11.md"), "- 2026-11-24: absensi guru Bu Siti\n");
 
     const claude = join(akar, "claude");
     const sesi = (folder: string, baris: object[]) => {
