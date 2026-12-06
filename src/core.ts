@@ -1,3 +1,4 @@
+import { perintahAbsen } from "./absen.ts";
 import { BatasTokenError, buatGambar, transkrip } from "./ai.ts";
 import { buatBrief } from "./brief.ts";
 import { chat, simpanRiwayat } from "./chat.ts";
@@ -5,6 +6,7 @@ import { CV_KEBESARAN, PANDUAN_CV, reviewCV } from "./cv.ts";
 import { db } from "./db.ts";
 import { bacaJadwal, tambahJadwal } from "./jadwal.ts";
 import { batal, catat, rekap } from "./keuangan.ts";
+import type { Tombol } from "./kirim.ts";
 import { jawabKonfirmasi } from "./konfirmasi.ts";
 import { catatKegiatan, koreksiDraft, perintahLogbook, simpanFoto } from "./logbook.ts";
 import { cariLoker, putaranLoker, trenLoker, ubahPantau } from "./loker.ts";
@@ -47,6 +49,12 @@ const HELP = `Ketik biasa saja. Boleh kasih konteks dulu, lalu bilang apa yang k
 • atau bilang biasa: "cariin magang web di semarang, yang dibayar aja"
 • /loker pantau <kata kunci> — lowongan baru dikirim otomatis tiap 3 jam (pesan sendiri, terpisah dari Radar)
 • /loker pantau — daftar pantau, /loker lepas <nomor>, /loker cek — cek sekarang
+
+🎓 Absen kuliah (SiAdin)
+• /absen — presensi hari ini, kehadiran per matkul, dan tombol absen kalau dosen sudah membukanya
+• bot memberi tahu otomatis begitu absen dibuka (Senin–Sabtu 07.00–19.00)
+• /absen riwayat — jam absen dibuka tiap pertemuan
+• absen otomatis: 5 menit sebelum kuliah selesai, kalau absen dibuka dan belum kamu tekan, bot absen sendiri. /absen otomatis mati | hidup
 
 🎨 Gambar
 • "bikinin gambar kucing pakai topi" atau /gambar <deskripsi>
@@ -152,6 +160,8 @@ async function perintahTeks(input: string): Promise<string | undefined> {
 
 async function jawab(pesan: Masukan): Promise<Balasan> {
   const input = pesan.teks;
+  const absen = perintahAbsen(input);
+  if (absen) return absen;
   const langsung = await perintahTeks(input);
   if (langsung !== undefined) return { teks: langsung };
   const konfirmasi = (await jawabKonfirmasi(input)) ?? (await koreksiDraft(input));
@@ -181,7 +191,7 @@ export type Masukan = {
   gambarBalasan?: () => Promise<Uint8Array>;
   dokumenCV?: { jenis: "pdf" | "foto"; ukuran?: number; unduh: () => Promise<Uint8Array> };
 };
-export type Balasan = { teks: string; gambar?: Uint8Array };
+export type Balasan = { teks: string; gambar?: Uint8Array; tombol?: Tombol[] };
 
 export async function handleText(text: string): Promise<string> {
   return (await handlePesan({ teks: text })).teks;

@@ -79,6 +79,18 @@ db.exec(`
     token INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS token_pakai_waktu ON token_pakai (waktu);
+  CREATE TABLE IF NOT EXISTS absen_riwayat (
+    tanggal TEXT NOT NULL,
+    jenis TEXT NOT NULL,
+    id TEXT NOT NULL,
+    matkul TEXT NOT NULL,
+    mulai INTEGER,
+    dibuka_menit INTEGER,
+    tahu INTEGER NOT NULL DEFAULT 0,
+    ingat INTEGER NOT NULL DEFAULT 0,
+    oto INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (tanggal, jenis, id)
+  );
   CREATE TABLE IF NOT EXISTS loker_dilihat (
     slug TEXT PRIMARY KEY,
     dilihat_ms INTEGER NOT NULL

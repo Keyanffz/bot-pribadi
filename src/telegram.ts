@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { config } from "./config.ts";
 import type { Balasan, Masukan } from "./core.ts";
 import { getKv, setKv } from "./db.ts";
+import type { Tombol } from "./kirim.ts";
 import { jenisDokumenCV } from "./niat.ts";
 import { lapor } from "./status.ts";
 
@@ -18,9 +19,11 @@ type Update = {
     document?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
     reply_to_message?: { from?: { id: number }; text?: string; caption?: string; photo?: { file_id: string }[] };
   };
+  callback_query?: { id: string; data?: string; from: { id: number }; message?: { message_id: number; chat: { id: number; type: string } } };
 };
 
 type Msg = NonNullable<Update["message"]>;
+type Callback = NonNullable<Update["callback_query"]>;
 
 type ApiResponse<T> = { ok: boolean; result: T; description?: string };
 
@@ -38,10 +41,24 @@ async function call<T>(method: string, body: object, timeoutMs = 30_000): Promis
   return data.result;
 }
 
-export async function send(chatId: number, text: string): Promise<void> {
+export async function send(chatId: number, text: string, tombol?: Tombol[]): Promise<void> {
   for (let i = 0; i < text.length; i += MAX_TEXT) {
-    await call("sendMessage", { chat_id: chatId, text: text.slice(i, i + MAX_TEXT) });
+    const akhir = i + MAX_TEXT >= text.length;
+    const reply_markup = akhir && tombol?.length ? { inline_keyboard: tombol.map((t) => [{ text: t.teks, callback_data: t.data }]) } : undefined;
+    await call("sendMessage", { chat_id: chatId, text: text.slice(i, i + MAX_TEXT), reply_markup });
   }
+}
+
+// Hanya pemilik di chat pribadinya yang boleh menekan tombol; yang lain diabaikan tanpa jawaban.
+async function tanganiTombol(cb: Callback, onTombol: (data: string) => Promise<string | undefined>): Promise<void> {
+  const chat = cb.message?.chat;
+  if (cb.from.id !== config.ownerChatId || chat?.type !== "private" || chat.id !== config.ownerChatId) return;
+  await call("answerCallbackQuery", { callback_query_id: cb.id, text: "Memproses…" }).catch(() => {});
+  const hasil = cb.data ? await onTombol(cb.data) : undefined;
+  if (hasil === undefined) return;
+  // Tombol dicabut dulu supaya tidak ditekan dua kali, lalu hasilnya dikirim sebagai pesan baru.
+  await call("editMessageReplyMarkup", { chat_id: chat.id, message_id: cb.message?.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+  await send(chat.id, hasil).catch((err: unknown) => console.error(err));
 }
 
 const MAX_CAPTION = 1024;
@@ -91,18 +108,18 @@ export function idGambarBalasan(dibalas: Msg["reply_to_message"]): string | unde
   if (dibalas?.from?.id === botId && dibalas?.caption?.startsWith("🎨 ")) return dibalas.photo?.at(-1)?.file_id;
 }
 
-export async function poll(onPesan: (pesan: Masukan) => Promise<Balasan>): Promise<never> {
+export async function poll(onPesan: (pesan: Masukan) => Promise<Balasan>, onTombol: (data: string) => Promise<string | undefined>): Promise<never> {
   let offset = Number(getKv("telegram_offset") ?? 0);
   for (;;) {
     lapor("telegram", "nganggur", "menunggu pesan");
     let updates: Update[];
     try {
-      updates = await call<Update[]>("getUpdates", { offset, timeout: 50, allowed_updates: ["message"] }, 65_000);
+      updates = await call<Update[]>("getUpdates", { offset, timeout: 50, allowed_updates: ["message", "callback_query"] }, 65_000);
       // Foto album kadang terbagi ke dua putaran getUpdates: tunggu sebentar dan ambil sisanya.
       const akhir = updates.at(-1);
       if (akhir?.message?.media_group_id) {
         await sleep(1_500);
-        const sisa = await call<Update[]>("getUpdates", { offset: akhir.update_id + 1, timeout: 0, allowed_updates: ["message"] });
+        const sisa = await call<Update[]>("getUpdates", { offset: akhir.update_id + 1, timeout: 0, allowed_updates: ["message", "callback_query"] });
         updates.push(...sisa);
       }
     } catch (err) {
@@ -110,6 +127,9 @@ export async function poll(onPesan: (pesan: Masukan) => Promise<Balasan>): Promi
       lapor("telegram", "error", "gagal mengambil pesan");
       await sleep(5_000);
       continue;
+    }
+    for (const u of updates) {
+      if (u.callback_query) await tanganiTombol(u.callback_query, onTombol).catch((err: unknown) => console.error(err));
     }
     for (const { updateId, msgs } of kelompokkan(updates)) {
       offset = updateId + 1;
@@ -147,7 +167,7 @@ export async function poll(onPesan: (pesan: Masukan) => Promise<Balasan>): Promi
         reply = { teks: "Maaf, ada error. Coba lagi sebentar lagi." };
       }
       if (reply.gambar) call("sendChatAction", { chat_id: msg.chat.id, action: "upload_photo" }).catch(() => {});
-      const kirim = reply.gambar ? kirimFoto(msg.chat.id, reply.gambar, reply.teks) : send(msg.chat.id, reply.teks);
+      const kirim = reply.gambar ? kirimFoto(msg.chat.id, reply.gambar, reply.teks) : send(msg.chat.id, reply.teks, reply.tombol);
       await kirim.catch((err: unknown) => console.error(err));
     }
   }

@@ -1,4 +1,5 @@
 import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net";
+import { tombolAbsen } from "./absen.ts";
 import { config, MODUL } from "./config.ts";
 import { handlePesan } from "./core.ts";
 import { setPengirim } from "./kirim.ts";
@@ -12,7 +13,7 @@ import { poll, send } from "./telegram.ts";
 // ke Telegram/Google gagal ETIMEDOUT. 2 detik cukup longgar.
 setDefaultAutoSelectFamilyAttemptTimeout(2_000);
 
-setPengirim((teks) => send(config.ownerChatId, teks));
+setPengirim((teks, tombol) => send(config.ownerChatId, teks, tombol));
 
 const detak = () => {
   MODUL.forEach(denyut);
@@ -24,4 +25,4 @@ setInterval(detak, 60_000);
 mulaiServer();
 if (process.env.WA_AKTIF === "1") (await import("./whatsapp.ts")).mulaiWhatsApp(handlePesan);
 console.log("bot-pribadi jalan, long polling Telegram");
-await poll(handlePesan);
+await poll(handlePesan, tombolAbsen);
