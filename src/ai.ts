@@ -15,6 +15,10 @@ type Completion = {
 
 export class BatasTokenError extends Error {}
 
+// slice() bisa memotong emoji (surrogate pair) di tengah; JSON-nya lolos dari JSON.stringify tapi ditolak penyedia
+// dengan 400 tanpa penjelasan. Semua body ke 9router dibuat lewat sini supaya potongan rusak jadi U+FFFD.
+export const jsonAman = (v: unknown) => JSON.stringify(v, (_, x) => (typeof x === "string" ? x.toWellFormed() : x));
+
 export async function complete(modul: string, messages: ChatMessage[], aktivitas = "memanggil AI"): Promise<string> {
   const batas = batasToken(modul);
   const pakai = tokenHariIni(modul);
@@ -31,7 +35,7 @@ export async function complete(modul: string, messages: ChatMessage[], aktivitas
     const res = await fetch(`${aiBaseUrl(modul)}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${aiKey(modul)}` },
-      body: JSON.stringify({ model: aiModel(modul), messages, stream: false, ...(reasoning && { reasoning_effort: reasoning }) }),
+      body: jsonAman({ model: aiModel(modul), messages, stream: false, ...(reasoning && { reasoning_effort: reasoning }) }),
       signal: AbortSignal.timeout(90_000),
     });
     if (!res.ok) throw new Error(`9router ${res.status}: ${(await res.text()).slice(0, 300)}`);
@@ -104,7 +108,7 @@ export async function buatGambar(prompt: string, asal?: Uint8Array): Promise<Uin
     const res = await fetch(`${aiBaseUrl("gambar")}/images/generations`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${process.env.AI_KEY_GAMBAR || aiKey("chat")}` },
-      body: JSON.stringify({
+      body: jsonAman({
         model: aiModel("gambar"),
         prompt: asal ? susunPromptEdit(prompt) : prompt,
         n: 1,
