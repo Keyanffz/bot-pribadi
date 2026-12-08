@@ -204,7 +204,8 @@ export type Masukan = {
   dokumenCV?: { jenis: "pdf" | "foto"; ukuran?: number; unduh: () => Promise<Uint8Array> };
 };
 // tombol: daftar = satu tombol per baris, array bersarang = beberapa tombol per baris.
-export type Balasan = { teks: string; gambar?: Uint8Array; tombol?: Tombol[] | Tombol[][] };
+// menu = pesan menu /start, dihapus Telegram kalau Key mengirim pesan lain tanpa memilih.
+export type Balasan = { teks: string; gambar?: Uint8Array; tombol?: Tombol[] | Tombol[][]; menu?: boolean };
 
 export async function handleText(text: string): Promise<string> {
   return (await handlePesan({ teks: text })).teks;
@@ -225,7 +226,7 @@ async function proses(pesan: Masukan): Promise<Balasan> {
   try {
     // Jawaban atas pertanyaan tombol menu ("Mau cari apa?") mendapat awalan perintahnya.
     const teks = pesan.foto?.length || pesan.dokumenCV ? pesan.teks.trim() : pakaiIsian(pesan.teks.trim());
-    if (/^\/(start|menu)$/i.test(teks)) return layarUtama();
+    if (/^\/(start|menu)$/i.test(teks)) return { ...layarUtama(), menu: true };
     if (pesan.dokumenCV) {
       const { jenis, ukuran, unduh } = pesan.dokumenCV;
       if ((ukuran ?? 0) > MAKS_CV) return { teks: CV_KEBESARAN };

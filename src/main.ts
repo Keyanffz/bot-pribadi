@@ -15,7 +15,9 @@ import { hapusPapan, type HasilTombol, pasangDaftarPerintah, poll, send } from "
 // ke Telegram/Google gagal ETIMEDOUT. 2 detik cukup longgar.
 setDefaultAutoSelectFamilyAttemptTimeout(2_000);
 
-setPengirim((teks, tombol) => send(config.ownerChatId, teks, tombol));
+setPengirim(async (teks, tombol) => {
+  await send(config.ownerChatId, teks, tombol);
+});
 
 const detak = () => {
   MODUL.forEach(denyut);
@@ -38,8 +40,8 @@ async function tombol(data: string): Promise<HasilTombol | undefined> {
   const p = pilihTombol(data);
   if (!p) return tombolAbsen(data);
   if ("layar" in p) return { edit: p.layar };
-  if ("tanya" in p) return { kirim: { teks: p.tanya } };
-  return { kirim: await handlePesan({ teks: p.perintah }) };
+  if ("tanya" in p) return { pilih: `👉 ${p.label}\n\n${p.tanya}` };
+  return { pilih: `👉 ${p.label}`, jalan: () => handlePesan({ teks: p.perintah }) };
 }
 
 await poll(handlePesan, tombol);

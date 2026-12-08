@@ -1,4 +1,5 @@
 import type { Tombol } from "./kirim.ts";
+import { jamWIB, labelTanggal, menitWIB, tanggalWIB } from "./waktu.ts";
 
 // Menu di dalam chat (tombol inline di bawah pesan bot). Data tombol: "m" = menu utama, "m:<kategori>",
 // "m:<kategori>:<aksi>". Pindah kategori mengedit pesan yang sama; aksi dijalankan dan hasilnya jadi pesan baru.
@@ -86,15 +87,37 @@ export type Layar = { teks: string; tombol: Tombol[][] };
 
 const perDua = (t: Tombol[]) => Array.from({ length: Math.ceil(t.length / 2) }, (_, i) => t.slice(i * 2, i * 2 + 2));
 
-export const layarUtama = (): Layar => ({
-  teks: "Mau ngapain? Pilih di bawah, atau ketik biasa aja.",
+const TIPS = [
+  'Bisa langsung ketik juga, mis. "bensin 20rb" atau "besok ada apa?".',
+  'Reply pesan bot lalu tanya "ini asli?" buat ngecek promo atau berita.',
+  "Kirim foto dengan keterangan, nanti jadi bukti logbook.",
+  "Males ngetik? Kirim pesan suara aja, maksimal 2 menit.",
+  "Kirim PDF CV kalau mau direview.",
+  'Bilang "cariin promo ..." dan aku cariin di berita 7 hari terakhir.',
+];
+
+export function sapaan(now = Date.now()): string {
+  const jam = Math.floor(menitWIB(now) / 60);
+  const [ikon, salam] =
+    jam < 4 ? ["🌙", "Masih melek, Key?"]
+    : jam < 11 ? ["🌤", "Selamat pagi, Key!"]
+    : jam < 15 ? ["☀️", "Selamat siang, Key!"]
+    : jam < 18 ? ["🌇", "Selamat sore, Key!"]
+    : ["🌙", "Selamat malam, Key!"];
+  const tip = TIPS[Math.floor(now / 60_000) % TIPS.length];
+  return `${ikon} ${salam}\n${labelTanggal(tanggalWIB(now))} · ${jamWIB(now)} WIB\n\nMau ngapain? Pilih di bawah, atau ketik aja.\n\n💡 ${tip}`;
+}
+
+export const layarUtama = (now = Date.now()): Layar => ({
+  teks: sapaan(now),
   tombol: perDua(MENU.map((k, i) => ({ teks: k.label, data: `m:${i}` }))),
 });
 
 const ISIAN_MS = 5 * 60_000;
 let isian: { awalan: string; sampai: number } | undefined;
 
-export type PilihanMenu = { layar: Layar } | { perintah: string } | { tanya: string };
+// label = "Kategori › Aksi", jadi pengganti pesan menu sesudah dipilih.
+export type PilihanMenu = { layar: Layar } | { label: string; perintah: string } | { label: string; tanya: string };
 
 // undefined = bukan tombol menu.
 export function pilihTombol(data: string, now = Date.now()): PilihanMenu | undefined {
@@ -108,9 +131,10 @@ export function pilihTombol(data: string, now = Date.now()): PilihanMenu | undef
   }
   const a = k.aksi[Number(m[2])];
   if (!a) return { layar: layarUtama() };
-  if ("perintah" in a) return { perintah: a.perintah };
+  const label = `${k.label} › ${a.label}`;
+  if ("perintah" in a) return { label, perintah: a.perintah };
   isian = a.awalan ? { awalan: a.awalan, sampai: now + ISIAN_MS } : undefined;
-  return { tanya: a.tanya };
+  return { label, tanya: a.tanya };
 }
 
 // Dipakai sekali oleh pesan teks berikutnya; perintah "/..." membatalkan isian.
