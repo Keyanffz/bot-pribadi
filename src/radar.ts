@@ -26,6 +26,8 @@ type ConfigRadar = {
   rss: { nama: string; url: string }[];
   berita: { id: string[]; en: string[] };
   sosmed: { x: string[]; threads: string[]; selangMenit: number };
+  // Google News membalas 429 kalau dikueri tiap 30 menit, jadi putarannya lebih jarang dari sumber lain.
+  googleSelangMenit?: number;
   selangMenit: number;
   jedaMs: number;
   maksItemPerPutaran: number;
@@ -203,18 +205,24 @@ export function urlBerita(mesin: "Google News" | "Bing News", kueri: string, bah
   return `https://news.google.com/rss/search?q=${encodeURIComponent(`${kueri} when:${hari}d`)}&${GOOGLE_NEWS[bahasa]}`;
 }
 
-// Satu mesin = satu host, jadi kuerinya berurutan dengan jeda. Kueri yang gagal dilewati saja.
-async function dariBerita(c: ConfigRadar, sejakMs: number, mesin: "Google News" | "Bing News"): Promise<Item[]> {
+const JEDA_429_MS = 2 * 60 * 60_000;
+
+// Satu mesin = satu host, jadi kuerinya berurutan dengan jeda. Kueri yang gagal dilewati saja; 429 menghentikan
+// mesin itu selama JEDA_429_MS supaya blokirnya tidak diperpanjang. Kueri inggris hanya lewat Bing.
+export async function dariBerita(c: ConfigRadar, sejakMs: number, mesin: "Google News" | "Bing News"): Promise<Item[]> {
+  const kunci429 = `radar_429_${mesin}`;
+  if (Date.now() - Number(getKv(kunci429) ?? 0) < JEDA_429_MS) return [];
   const hasil: Item[] = [];
-  const kueri = mesin === "Bing News" ? c.berita.en.map((k) => [k, "en"] as const) : [
-    ...c.berita.id.map((k) => [k, "id"] as const),
-    ...c.berita.en.map((k) => [k, "en"] as const),
-  ];
+  const kueri = mesin === "Bing News" ? c.berita.en.map((k) => [k, "en"] as const) : c.berita.id.map((k) => [k, "id"] as const);
   for (const [k, bahasa] of kueri) {
     try {
       hasil.push(...(await ambilFeed(urlBerita(mesin, k, bahasa), mesin, sejakMs)));
     } catch (err) {
       console.error(`radar ${mesin} "${k}":`, err);
+      if (err instanceof Error && err.message.startsWith("429 ")) {
+        setKv(kunci429, String(Date.now()));
+        break;
+      }
     }
     await sleep(c.jedaMs);
   }
@@ -312,7 +320,14 @@ export async function putaranRadar(): Promise<string> {
     ["OpenRouter", () => (c.openrouter ? dariOpenRouter() : Promise.resolve([]))],
     ["Hacker News", () => dariHackerNews(c, sejak)],
     ["Reddit", () => dariReddit(c, sejak)],
-    ["Google News", () => dariBerita(c, sejak, "Google News")],
+    [
+      "Google News",
+      async () => {
+        if (mulai - Number(getKv("radar_google_ms") ?? 0) < ((c.googleSelangMenit ?? 120) - 1) * 60_000) return [];
+        setKv("radar_google_ms", String(mulai));
+        return dariBerita(c, sejak, "Google News");
+      },
+    ],
     ["Bing News", () => dariBerita(c, sejak, "Bing News")],
     [
       "X/Threads",

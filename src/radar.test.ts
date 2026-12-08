@@ -51,3 +51,20 @@ test("berita kembar: satu per topik, topik yang sudah dikirim dilewati", async (
   assert.deepEqual(h.pakai.map((r) => r.url), ["a", "c", "d"]);
   assert.deepEqual(h.kembar.map((r) => r.url), ["b", "e"]);
 });
+
+test("Google News: hanya kueri indonesia, berhenti dan jeda sesudah 429", async (t) => {
+  const { dariBerita } = await import("./radar.ts");
+  const dipanggil: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    dipanggil.push(url);
+    return new Response("", { status: 429 });
+  });
+  const c = { berita: { id: ["a", "b"], en: ["c"] }, jedaMs: 0 } as unknown as Parameters<typeof dariBerita>[0];
+  assert.deepEqual(await dariBerita(c, 0, "Google News"), []);
+  assert.equal(dipanggil.length, 1, "berhenti di 429 pertama");
+  assert.match(dipanggil[0]!, /q=a%20when/);
+  await dariBerita(c, 0, "Google News");
+  assert.equal(dipanggil.length, 1, "masih dalam jeda");
+  await dariBerita(c, 0, "Bing News");
+  assert.equal(dipanggil.length, 2, "mesin lain tidak ikut terjeda");
+});
