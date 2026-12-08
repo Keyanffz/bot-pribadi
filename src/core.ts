@@ -10,7 +10,7 @@ import type { Tombol } from "./kirim.ts";
 import { jawabKonfirmasi } from "./konfirmasi.ts";
 import { catatKegiatan, koreksiDraft, perintahLogbook, simpanFoto } from "./logbook.ts";
 import { cariLoker, putaranLoker, trenLoker, ubahPantau } from "./loker.ts";
-import { pilihMenu } from "./menu.ts";
+import { layarUtama, pakaiIsian } from "./menu.ts";
 import { MAKS_CV, mintaCatatLogbook, mintaEdit, mintaGambar, mintaRevisi, mintaReviewCV, perluKonteks, perintahBebas, perintahCV } from "./niat.ts";
 import { cariInfo, putaranRadar, teratasRadar } from "./radar.ts";
 import { perintahSetel } from "./setel.ts";
@@ -80,7 +80,7 @@ const HELP = `Ketik biasa saja. Boleh kasih konteks dulu, lalu bilang apa yang k
 • /token — pemakaian token
 • /setel — ubah pengaturan (combo per modul, batas token, kueri radar, gaya jawaban), atau bilang biasa: "radar pakai combo gemini"
 
-Pesan lain dijawab AI. /menu untuk tombol pilihan, /bantuan untuk lihat ini lagi.`;
+Pesan lain dijawab AI. /start untuk menu pilihan, /bantuan untuk lihat ini lagi.`;
 
 const terbaru = db.prepare(`
   SELECT (SELECT max(created_at) FROM transaksi) AS uang,
@@ -203,8 +203,8 @@ export type Masukan = {
   gambarBalasan?: () => Promise<Uint8Array>;
   dokumenCV?: { jenis: "pdf" | "foto"; ukuran?: number; unduh: () => Promise<Uint8Array> };
 };
-// papan = papan tombol menu (reply keyboard) yang mengganti papan sebelumnya.
-export type Balasan = { teks: string; gambar?: Uint8Array; tombol?: Tombol[]; papan?: string[][] };
+// tombol: daftar = satu tombol per baris, array bersarang = beberapa tombol per baris.
+export type Balasan = { teks: string; gambar?: Uint8Array; tombol?: Tombol[] | Tombol[][] };
 
 export async function handleText(text: string): Promise<string> {
   return (await handlePesan({ teks: text })).teks;
@@ -223,9 +223,9 @@ async function gambar(prompt: string, asal?: Uint8Array): Promise<Balasan> {
 
 async function proses(pesan: Masukan): Promise<Balasan> {
   try {
-    const menu = pilihMenu(pesan.teks.trim());
-    if (menu && "papan" in menu) return menu;
-    const teks = menu?.perintah ?? pesan.teks.trim();
+    // Jawaban atas pertanyaan tombol menu ("Mau cari apa?") mendapat awalan perintahnya.
+    const teks = pesan.foto?.length || pesan.dokumenCV ? pesan.teks.trim() : pakaiIsian(pesan.teks.trim());
+    if (/^\/(start|menu)$/i.test(teks)) return layarUtama();
     if (pesan.dokumenCV) {
       const { jenis, ukuran, unduh } = pesan.dokumenCV;
       if ((ukuran ?? 0) > MAKS_CV) return { teks: CV_KEBESARAN };

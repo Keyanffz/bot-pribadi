@@ -1,66 +1,122 @@
-// Papan tombol Telegram (reply keyboard): tombol mengirim labelnya sebagai pesan biasa,
-// lalu label diterjemahkan ke perintah di sini. Tombol kategori mengganti papan dengan isi kategorinya.
+import type { Tombol } from "./kirim.ts";
+
+// Menu di dalam chat (tombol inline di bawah pesan bot). Data tombol: "m" = menu utama, "m:<kategori>",
+// "m:<kategori>:<aksi>". Pindah kategori mengedit pesan yang sama; aksi dijalankan dan hasilnya jadi pesan baru.
 // Hapus data (/batal) sengaja tidak diberi tombol, supaya tidak terhapus karena salah pencet.
 
-const KEMBALI = "⬅️ Menu utama";
+// Aksi yang butuh isian bertanya dulu; pesan berikutnya diberi awalan lalu diproses seperti biasa.
+type Aksi = { label: string; perintah: string } | { label: string; tanya: string; awalan?: string };
 
-const KATEGORI: Record<string, Record<string, string>> = {
-  "💰 Uang": { "📊 Rekap minggu ini": "/rekap", "📊 Rekap bulan ini": "/rekap bulan" },
-  "📅 Jadwal": {
-    "📅 Hari ini": "/jadwal hari ini",
-    "📅 Besok": "/jadwal besok",
-    "📅 Minggu ini": "/jadwal minggu ini",
-    "📅 Minggu depan": "/jadwal minggu depan",
-    "☀️ Brief hari ini": "/brief",
+const MENU: { label: string; aksi: Aksi[] }[] = [
+  {
+    label: "💰 Uang",
+    aksi: [
+      { label: "➕ Catat transaksi", tanya: 'Ketik transaksinya, mis. "bensin 20rb" atau "gaji 1,5jt, makan 15k".' },
+      { label: "📊 Rekap minggu ini", perintah: "/rekap" },
+      { label: "📊 Rekap bulan ini", perintah: "/rekap bulan" },
+    ],
   },
-  "📝 Logbook": {
-    "📝 Logbook hari ini": "/logbook",
-    "📝 Logbook kemarin": "/logbook kemarin",
-    "📝 Lihat draft": "/logbook draft",
-    "📝 Susun draft": "/logbook buat",
+  {
+    label: "📅 Jadwal",
+    aksi: [
+      { label: "Hari ini", perintah: "/jadwal hari ini" },
+      { label: "Besok", perintah: "/jadwal besok" },
+      { label: "Minggu ini", perintah: "/jadwal minggu ini" },
+      { label: "Minggu depan", perintah: "/jadwal minggu depan" },
+      { label: "☀️ Brief hari ini", perintah: "/brief" },
+      { label: "➕ Tambah jadwal", tanya: 'Acara apa dan kapan? Mis. "rapat himpunan Kamis jam 10".', awalan: "tambah jadwal" },
+    ],
   },
-  "📡 Radar": { "📡 Temuan teratas": "/radar", "🔎 Cek radar sekarang": "/radar cek", "🔍 Cara cari info": "/cari" },
-  "💼 Loker": { "📈 Tren loker": "/loker tren", "👀 Daftar pantau": "/loker pantau", "🔄 Cek pantauan": "/loker cek" },
-  "🎓 Absen": { "🎓 Presensi hari ini": "/absen", "🕘 Riwayat absen": "/absen riwayat" },
-  "⚙️ Bot": {
-    "📟 Status bot": "/status",
-    "🖥 Server": "/server",
-    "🔢 Token": "/token",
-    "🔁 Restart TK": "/restart tk",
-    "⬆️ Update TK (BE+FE)": "/update tk",
-    "⬆️ Update TK BE": "/update tk be",
-    "⬆️ Update TK FE": "/update tk fe",
+  {
+    label: "📝 Logbook",
+    aksi: [
+      { label: "➕ Catat kegiatan", tanya: 'Kegiatannya apa? Mis. "ngajar Dev 3 materi routing".', awalan: "logbook:" },
+      { label: "Hari ini", perintah: "/logbook" },
+      { label: "Kemarin", perintah: "/logbook kemarin" },
+      { label: "Lihat draft", perintah: "/logbook draft" },
+      { label: "Susun draft", perintah: "/logbook buat" },
+    ],
   },
-};
+  {
+    label: "🔍 Cari & Radar",
+    aksi: [
+      { label: "🔍 Cari info", tanya: 'Mau cari apa? Mis. "promo gemini mahasiswa" atau "harga iphone 17 | mana yang paling murah".', awalan: "/cari" },
+      { label: "📡 Temuan radar", perintah: "/radar" },
+      { label: "🔄 Cek radar sekarang", perintah: "/radar cek" },
+    ],
+  },
+  {
+    label: "💼 Loker",
+    aksi: [
+      { label: "🔍 Cari lowongan", tanya: 'Lowongan apa? Mis. "magang frontend semarang".', awalan: "/loker" },
+      { label: "🔍 Cari freelance", tanya: 'Freelance apa? Mis. "desain UI remote".', awalan: "/freelance" },
+      { label: "📈 Tren loker", perintah: "/loker tren" },
+      { label: "👀 Pantau lowongan", tanya: 'Lowongan apa yang mau dipantau? Mis. "magang web semarang".', awalan: "/loker pantau" },
+      { label: "📋 Daftar pantau", perintah: "/loker pantau" },
+      { label: "🔄 Cek pantauan", perintah: "/loker cek" },
+    ],
+  },
+  {
+    label: "🎓 Absen",
+    aksi: [
+      { label: "Presensi hari ini", perintah: "/absen" },
+      { label: "Riwayat absen", perintah: "/absen riwayat" },
+    ],
+  },
+  {
+    label: "🎨 Gambar",
+    aksi: [{ label: "🎨 Bikin gambar", tanya: 'Gambar apa? Mis. "kucing pakai topi di atas motor".', awalan: "/gambar" }],
+  },
+  {
+    label: "⚙️ Bot",
+    aksi: [
+      { label: "Status bot", perintah: "/status" },
+      { label: "Server", perintah: "/server" },
+      { label: "Token", perintah: "/token" },
+      { label: "Restart TK", perintah: "/restart tk" },
+      { label: "Update TK (BE+FE)", perintah: "/update tk" },
+      { label: "Update TK BE", perintah: "/update tk be" },
+      { label: "Update TK FE", perintah: "/update tk fe" },
+      { label: "❓ Bantuan", perintah: "/bantuan" },
+    ],
+  },
+];
 
-const UTAMA = [Object.keys(KATEGORI).slice(0, 3), Object.keys(KATEGORI).slice(3, 6), [...Object.keys(KATEGORI).slice(6), "❓ Bantuan"]];
-const PERINTAH: Record<string, string> = { "❓ Bantuan": "/bantuan", ...Object.assign({}, ...Object.values(KATEGORI)) };
+export type Layar = { teks: string; tombol: Tombol[][] };
 
-const baris = (label: string[], per: number) =>
-  Array.from({ length: Math.ceil(label.length / per) }, (_, i) => label.slice(i * per, i * per + per));
+const perDua = (t: Tombol[]) => Array.from({ length: Math.ceil(t.length / 2) }, (_, i) => t.slice(i * 2, i * 2 + 2));
 
-export type Menu = { perintah: string } | { teks: string; papan: string[][] };
+export const layarUtama = (): Layar => ({
+  teks: "Mau ngapain? Pilih di bawah, atau ketik biasa aja.",
+  tombol: perDua(MENU.map((k, i) => ({ teks: k.label, data: `m:${i}` }))),
+});
 
-export function pilihMenu(teks: string): Menu | undefined {
-  if (/^\/(start|menu)$/i.test(teks) || teks === KEMBALI) return { teks: "Pilih menu di bawah, atau ketik biasa seperti biasanya.", papan: UTAMA };
-  const isi = Object.hasOwn(KATEGORI, teks) ? KATEGORI[teks] : undefined;
-  if (isi) return { teks: `${teks}: pilih salah satu.`, papan: [...baris(Object.keys(isi), 2), [KEMBALI]] };
-  const perintah = Object.hasOwn(PERINTAH, teks) ? PERINTAH[teks] : undefined;
-  return perintah ? { perintah } : undefined;
+const ISIAN_MS = 5 * 60_000;
+let isian: { awalan: string; sampai: number } | undefined;
+
+export type PilihanMenu = { layar: Layar } | { perintah: string } | { tanya: string };
+
+// undefined = bukan tombol menu.
+export function pilihTombol(data: string, now = Date.now()): PilihanMenu | undefined {
+  const m = /^m(?::(\d+))?(?::(\d+))?$/.exec(data);
+  if (!m) return undefined;
+  const k = m[1] === undefined ? undefined : MENU[Number(m[1])];
+  if (!k) return { layar: layarUtama() };
+  if (m[2] === undefined) {
+    const tombol = k.aksi.map((a, j) => ({ teks: a.label, data: `m:${m[1]}:${j}` }));
+    return { layar: { teks: `${k.label}: mau yang mana?`, tombol: [...perDua(tombol), [{ teks: "⬅️ Kembali", data: "m" }]] } };
+  }
+  const a = k.aksi[Number(m[2])];
+  if (!a) return { layar: layarUtama() };
+  if ("perintah" in a) return { perintah: a.perintah };
+  isian = a.awalan ? { awalan: a.awalan, sampai: now + ISIAN_MS } : undefined;
+  return { tanya: a.tanya };
 }
 
-// Daftar di tombol "/" Telegram (setMyCommands).
-export const DAFTAR_PERINTAH = [
-  ["menu", "Tampilkan tombol menu"],
-  ["cari", "Cari berita/promo/info terbaru: /cari <topik>"],
-  ["brief", "Ringkasan hari ini"],
-  ["jadwal", "Jadwal hari ini"],
-  ["rekap", "Rekap uang minggu ini"],
-  ["logbook", "Logbook hari ini"],
-  ["absen", "Presensi kuliah hari ini"],
-  ["radar", "Temuan Radar teratas"],
-  ["loker", "Cari lowongan: /loker <kata kunci>"],
-  ["status", "Keadaan bot"],
-  ["server", "Kondisi VPS"],
-  ["bantuan", "Semua perintah"],
-].map(([command = "", description = ""]) => ({ command, description }));
+// Dipakai sekali oleh pesan teks berikutnya; perintah "/..." membatalkan isian.
+export function pakaiIsian(teks: string, now = Date.now()): string {
+  const i = isian;
+  isian = undefined;
+  if (!i || now > i.sampai || !teks || teks.startsWith("/")) return teks;
+  return `${i.awalan} ${teks}`;
+}

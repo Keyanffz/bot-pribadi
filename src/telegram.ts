@@ -41,25 +41,46 @@ async function call<T>(method: string, body: object, timeoutMs = 30_000): Promis
   return data.result;
 }
 
-export async function send(chatId: number, text: string, tombol?: Tombol[], papan?: string[][]): Promise<void> {
+const papanInline = (tombol: Tombol[] | Tombol[][]) => ({
+  inline_keyboard: tombol.map((b) => (Array.isArray(b) ? b : [b]).map((t) => ({ text: t.teks, callback_data: t.data }))),
+});
+
+export async function send(chatId: number, text: string, tombol?: Tombol[] | Tombol[][]): Promise<void> {
   for (let i = 0; i < text.length; i += MAX_TEXT) {
     const akhir = i + MAX_TEXT >= text.length;
-    const reply_markup = !akhir
-      ? undefined
-      : tombol?.length
-        ? { inline_keyboard: tombol.map((t) => [{ text: t.teks, callback_data: t.data }]) }
-        : papan && { keyboard: papan.map((b) => b.map((text) => ({ text }))), resize_keyboard: true, is_persistent: true };
+    const reply_markup = akhir && tombol?.length ? papanInline(tombol) : undefined;
     await call("sendMessage", { chat_id: chatId, text: text.slice(i, i + MAX_TEXT), reply_markup });
   }
 }
 
+// Papan tombol lama (reply keyboard di bawah kolom ketik) dari versi menu sebelumnya.
+export async function hapusPapan(chatId: number, text: string): Promise<void> {
+  await call("sendMessage", { chat_id: chatId, text, reply_markup: { remove_keyboard: true } });
+}
+
+// teks = tombol sekali pakai (dicabut lalu hasilnya dikirim); edit = ganti isi pesan bertombol itu (pindah menu);
+// kirim = hasil jadi pesan baru, tombolnya tetap bisa ditekan lagi.
+export type HasilTombol = string | { edit: { teks: string; tombol: Tombol[][] } } | { kirim: Balasan };
+
 // Hanya pemilik di chat pribadinya yang boleh menekan tombol; yang lain diabaikan tanpa jawaban.
-async function tanganiTombol(cb: Callback, onTombol: (data: string) => Promise<string | undefined>): Promise<void> {
+async function tanganiTombol(cb: Callback, onTombol: (data: string) => Promise<HasilTombol | undefined>): Promise<void> {
   const chat = cb.message?.chat;
   if (cb.from.id !== config.ownerChatId || chat?.type !== "private" || chat.id !== config.ownerChatId) return;
-  await call("answerCallbackQuery", { callback_query_id: cb.id, text: "Memproses…" }).catch(() => {});
+  await call("answerCallbackQuery", { callback_query_id: cb.id }).catch(() => {});
   const hasil = cb.data ? await onTombol(cb.data) : undefined;
   if (hasil === undefined) return;
+  if (typeof hasil !== "string") {
+    if ("edit" in hasil) {
+      const { teks, tombol } = hasil.edit;
+      // "message is not modified" kalau tombol yang sama ditekan dua kali: aman diabaikan.
+      await call("editMessageText", { chat_id: chat.id, message_id: cb.message?.message_id, text: teks, reply_markup: papanInline(tombol) }).catch(() => {});
+      return;
+    }
+    const b = hasil.kirim;
+    call("sendChatAction", { chat_id: chat.id, action: "typing" }).catch(() => {});
+    await (b.gambar ? kirimFoto(chat.id, b.gambar, b.teks) : send(chat.id, b.teks, b.tombol)).catch((err: unknown) => console.error(err));
+    return;
+  }
   // Tombol dicabut dulu supaya tidak ditekan dua kali, lalu hasilnya dikirim sebagai pesan baru.
   await call("editMessageReplyMarkup", { chat_id: chat.id, message_id: cb.message?.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
   await send(chat.id, hasil).catch((err: unknown) => console.error(err));
@@ -116,7 +137,7 @@ export async function pasangDaftarPerintah(commands: { command: string; descript
   await call("setMyCommands", { commands });
 }
 
-export async function poll(onPesan: (pesan: Masukan) => Promise<Balasan>, onTombol: (data: string) => Promise<string | undefined>): Promise<never> {
+export async function poll(onPesan: (pesan: Masukan) => Promise<Balasan>, onTombol: (data: string) => Promise<HasilTombol | undefined>): Promise<never> {
   let offset = Number(getKv("telegram_offset") ?? 0);
   for (;;) {
     lapor("telegram", "nganggur", "menunggu pesan");
@@ -175,7 +196,7 @@ export async function poll(onPesan: (pesan: Masukan) => Promise<Balasan>, onTomb
         reply = { teks: "Maaf, ada error. Coba lagi sebentar lagi." };
       }
       if (reply.gambar) call("sendChatAction", { chat_id: msg.chat.id, action: "upload_photo" }).catch(() => {});
-      const kirim = reply.gambar ? kirimFoto(msg.chat.id, reply.gambar, reply.teks) : send(msg.chat.id, reply.teks, reply.tombol, reply.papan);
+      const kirim = reply.gambar ? kirimFoto(msg.chat.id, reply.gambar, reply.teks) : send(msg.chat.id, reply.teks, reply.tombol);
       await kirim.catch((err: unknown) => console.error(err));
     }
   }
