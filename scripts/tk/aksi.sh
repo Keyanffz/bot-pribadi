@@ -6,7 +6,7 @@ umask 027
 export GIT_TERMINAL_PROMPT=0
 
 AKSI=${1:-}
-[[ $AKSI == restart || $AKSI == update ]] || { echo "Pakai: $0 restart|update" >&2; exit 2; }
+[[ $AKSI =~ ^(restart|update|update-be|update-fe)$ ]] || { echo "Pakai: $0 restart|update|update-be|update-fe" >&2; exit 2; }
 TK=${TK_DIR:-/var/www/tk}
 HASIL=${TK_HASIL_DIR:-/var/lib/bot-pribadi-tk}
 
@@ -59,13 +59,21 @@ if [[ $AKSI == restart ]]; then
   langkah "folder deploy" cd "$TK/be/deploy"
   langkah "restart container" docker compose restart app queue scheduler fe
 else
-  langkah "backup" "$HOME/bin/backup-tkta8.sh"
-  langkah "git pull be" git -C "$TK/be" pull --ff-only
-  langkah "git pull fe" git -C "$TK/fe" pull --ff-only
+  # update = BE dan FE; update-be / update-fe hanya satu sisi, supaya sisi lain tidak ikut di-build.
+  BE=1 FE=1
+  [[ $AKSI == update-fe ]] && BE=0
+  [[ $AKSI == update-be ]] && FE=0
+  LAYANAN=()
+  ((BE)) && LAYANAN+=(app queue scheduler)
+  ((FE)) && LAYANAN+=(fe)
+  ((BE)) && langkah "backup" "$HOME/bin/backup-tkta8.sh"
+  ((BE)) && langkah "git pull be" git -C "$TK/be" pull --ff-only
+  ((FE)) && langkah "git pull fe" git -C "$TK/fe" pull --ff-only
   langkah "folder deploy" cd "$TK/be/deploy"
-  langkah "docker compose build" docker compose build
-  langkah "docker compose up" docker compose up -d
-  langkah "migrate" docker compose exec -T app php artisan migrate --force
-  langkah "cek api" cek https://api.tarbiyathulathfal8.cloud/api/v1/health
-  langkah "cek situs" cek https://tarbiyathulathfal8.cloud
+  langkah "docker compose build" docker compose build "${LAYANAN[@]}"
+  langkah "docker compose up" docker compose up -d "${LAYANAN[@]}"
+  ((BE)) && langkah "migrate" docker compose exec -T app php artisan migrate --force
+  ((BE)) && langkah "cek api" cek https://api.tarbiyathulathfal8.cloud/api/v1/health
+  ((FE)) && langkah "cek situs" cek https://tarbiyathulathfal8.cloud
+  true
 fi

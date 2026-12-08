@@ -7,7 +7,7 @@ import { daftarTugas } from "./penjadwal.ts";
 
 // Bot tidak menjalankan apa pun: cuma membuat penanda kosong yang dipantau systemd (scripts/tk/),
 // lalu membaca hasil yang ditulis scripts/tk/aksi.sh.
-const AKSI = ["restart", "update"] as const;
+const AKSI = ["restart", "update", "update-be", "update-fe"] as const;
 type Aksi = (typeof AKSI)[number];
 
 const HASIL = process.env.TK_HASIL_DIR || "/var/lib/bot-pribadi-tk";
@@ -57,8 +57,10 @@ export function bacaHasil(aksi: Aksi): Hasil | undefined {
 
 const masihJalan = (h: Hasil, now: number) => h.status === "jalan" && now - h.mulaiMs <= PUTUS_MS;
 
+const JUDUL: Record<Aksi, string> = { restart: "Restart TK", update: "Update TK", "update-be": "Update TK (BE)", "update-fe": "Update TK (FE)" };
+
 export function teksHasil(aksi: Aksi, h: Hasil): string {
-  const judul = `${aksi === "restart" ? "Restart" : "Update"} TK`;
+  const judul = JUDUL[aksi];
   const kepala =
     h.status === "berhasil"
       ? `✅ ${judul} berhasil.`
@@ -73,24 +75,28 @@ export function teksHasil(aksi: Aksi, h: Hasil): string {
 function halangan(): string | undefined {
   if (!existsSync(HASIL)) return "Aksi TK belum dipasang di server ini (scripts/tk/pasang.sh).";
   const antre = AKSI.find((a) => existsSync(penanda(a)));
-  if (antre) return `Permintaan ${antre} TK sebelumnya belum diambil systemd. Kalau terus begini, cek unit bot-pribadi-tk@${antre}.path di server.`;
+  if (antre) return `Permintaan ${JUDUL[antre]} sebelumnya belum diambil systemd. Kalau terus begini, cek unit bot-pribadi-tk@${antre}.path di server.`;
   const jalan = AKSI.find((a) => {
     const h = bacaHasil(a);
     return h && masihJalan(h, Date.now());
   });
-  if (jalan) return `${jalan} TK masih berjalan. Tunggu hasilnya dulu.`;
+  if (jalan) return `${JUDUL[jalan]} masih berjalan. Tunggu hasilnya dulu.`;
 }
 
 const TANYA: Record<Aksi, string> = {
   restart: "Restart TK (app, queue, scheduler, fe)? Situs bisa putus sebentar.",
-  update: "Update TK: backup DB, git pull, build, up, migrate, lalu cek situs. Tidak ada rollback otomatis. Lanjut?",
+  update: "Update TK BE dan FE: backup DB, git pull keduanya, build, up, migrate, lalu cek API dan situs. Tidak ada rollback otomatis. Lanjut?",
+  "update-be": "Update TK BE saja: backup DB, git pull be, build app/queue/scheduler, up, migrate, cek API. FE tidak disentuh. Lanjut?",
+  "update-fe": "Update TK FE saja: git pull fe, build fe, up, cek situs. BE dan database tidak disentuh. Lanjut?",
 };
+
+const PERINTAH: Record<string, Aksi> = { "/restart tk": "restart", "/update tk": "update", "/update tk be": "update-be", "/update tk fe": "update-fe" };
 
 // Dicocokkan dengan teks utuh, supaya variasi apa pun tidak jatuh ke AI atau tebakan niat.
 export function perintahTk(teks: string): string | undefined {
   if (!/^\/(restart|update)/i.test(teks)) return undefined;
-  const aksi = AKSI.find((a) => teks === `/${a} tk`);
-  if (!aksi) return "Perintahnya harus persis: /restart tk atau /update tk.";
+  const aksi = PERINTAH[teks];
+  if (!aksi) return "Perintahnya harus persis: /restart tk, /update tk (BE dan FE), /update tk be, atau /update tk fe.";
   const halang = halangan();
   if (halang) return halang;
   tunggu("tk", aksi, KONFIRMASI_MS);
@@ -105,7 +111,7 @@ daftarKonfirmasi("tk", {
     if (halang) return halang;
     mkdirSync(dirname(penanda(aksi)), { recursive: true });
     writeFileSync(penanda(aksi), "", { flag: "wx" });
-    return `Oke, ${aksi} TK dijalankan. Hasilnya kukirim setelah selesai.`;
+    return `Oke, ${JUDUL[aksi]} dijalankan. Hasilnya kukirim setelah selesai.`;
   },
   tidak: () => "Oke, TK tidak diapa-apakan.",
 });

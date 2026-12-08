@@ -41,10 +41,14 @@ async function call<T>(method: string, body: object, timeoutMs = 30_000): Promis
   return data.result;
 }
 
-export async function send(chatId: number, text: string, tombol?: Tombol[]): Promise<void> {
+export async function send(chatId: number, text: string, tombol?: Tombol[], papan?: string[][]): Promise<void> {
   for (let i = 0; i < text.length; i += MAX_TEXT) {
     const akhir = i + MAX_TEXT >= text.length;
-    const reply_markup = akhir && tombol?.length ? { inline_keyboard: tombol.map((t) => [{ text: t.teks, callback_data: t.data }]) } : undefined;
+    const reply_markup = !akhir
+      ? undefined
+      : tombol?.length
+        ? { inline_keyboard: tombol.map((t) => [{ text: t.teks, callback_data: t.data }]) }
+        : papan && { keyboard: papan.map((b) => b.map((text) => ({ text }))), resize_keyboard: true, is_persistent: true };
     await call("sendMessage", { chat_id: chatId, text: text.slice(i, i + MAX_TEXT), reply_markup });
   }
 }
@@ -108,6 +112,10 @@ export function idGambarBalasan(dibalas: Msg["reply_to_message"]): string | unde
   if (dibalas?.from?.id === botId && dibalas?.caption?.startsWith("🎨 ")) return dibalas.photo?.at(-1)?.file_id;
 }
 
+export async function pasangDaftarPerintah(commands: { command: string; description: string }[]): Promise<void> {
+  await call("setMyCommands", { commands });
+}
+
 export async function poll(onPesan: (pesan: Masukan) => Promise<Balasan>, onTombol: (data: string) => Promise<string | undefined>): Promise<never> {
   let offset = Number(getKv("telegram_offset") ?? 0);
   for (;;) {
@@ -167,7 +175,7 @@ export async function poll(onPesan: (pesan: Masukan) => Promise<Balasan>, onTomb
         reply = { teks: "Maaf, ada error. Coba lagi sebentar lagi." };
       }
       if (reply.gambar) call("sendChatAction", { chat_id: msg.chat.id, action: "upload_photo" }).catch(() => {});
-      const kirim = reply.gambar ? kirimFoto(msg.chat.id, reply.gambar, reply.teks) : send(msg.chat.id, reply.teks, reply.tombol);
+      const kirim = reply.gambar ? kirimFoto(msg.chat.id, reply.gambar, reply.teks) : send(msg.chat.id, reply.teks, reply.tombol, reply.papan);
       await kirim.catch((err: unknown) => console.error(err));
     }
   }

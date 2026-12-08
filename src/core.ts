@@ -10,8 +10,9 @@ import type { Tombol } from "./kirim.ts";
 import { jawabKonfirmasi } from "./konfirmasi.ts";
 import { catatKegiatan, koreksiDraft, perintahLogbook, simpanFoto } from "./logbook.ts";
 import { cariLoker, putaranLoker, trenLoker, ubahPantau } from "./loker.ts";
+import { pilihMenu } from "./menu.ts";
 import { MAKS_CV, mintaCatatLogbook, mintaEdit, mintaGambar, mintaRevisi, mintaReviewCV, perluKonteks, perintahBebas, perintahCV } from "./niat.ts";
-import { putaranRadar, teratasRadar } from "./radar.ts";
+import { cariInfo, putaranRadar, teratasRadar } from "./radar.ts";
 import { perintahSetel } from "./setel.ts";
 import { sambil, teksStatus } from "./status.ts";
 import { perintahTk } from "./tk.ts";
@@ -36,9 +37,14 @@ const HELP = `Ketik biasa saja. Boleh kasih konteks dulu, lalu bilang apa yang k
 • kirim foto sebagai bukti
 • /logbook — catatan hari ini
 
-📡 Radar
+🔍 Cari info
+• /cari <topik> — cari berita, promo, atau info 7 hari terakhir lalu dirangkum, mis. /cari promo gemini mahasiswa
+• /cari <topik> | <permintaan> — mis. /cari harga iphone 17 | mana yang paling murah
+• atau bilang biasa: "tolong cariin promo spotify premium"
+
+📡 Radar (pantauan otomatis promo & model AI)
 • /radar — 10 temuan teratas 24 jam
-• /radar cek — cari sekarang
+• /radar cek — pantau sekarang
 
 💼 Lowongan
 • /loker <kata kunci> — dicari lalu dirangkum AI, mis. /loker magang frontend semarang
@@ -68,11 +74,13 @@ const HELP = `Ketik biasa saja. Boleh kasih konteks dulu, lalu bilang apa yang k
 • /status — keadaan tiap modul
 • /server — kondisi VPS: uptime, RAM, disk, trafik, situs hidup/mati
 • /restart tk — restart container web TK (pakai konfirmasi)
-• /update tk — backup, tarik kode, build, dan migrate web TK (pakai konfirmasi)
+• /update tk — update BE dan FE web TK (pakai konfirmasi)
+• /update tk be — BE saja: backup, tarik kode, build, migrate
+• /update tk fe — FE saja: tarik kode dan build
 • /token — pemakaian token
 • /setel — ubah pengaturan (combo per modul, batas token, kueri radar, gaya jawaban), atau bilang biasa: "radar pakai combo gemini"
 
-Pesan lain dijawab AI. /bantuan untuk lihat ini lagi.`;
+Pesan lain dijawab AI. /menu untuk tombol pilihan, /bantuan untuk lihat ini lagi.`;
 
 const terbaru = db.prepare(`
   SELECT (SELECT max(created_at) FROM transaksi) AS uang,
@@ -89,7 +97,7 @@ async function batalTerakhir(teks: string): Promise<string> {
 
 const PERINTAH_AI = /^PERINTAH:[ \t]+(?:`([^`\r\n]+)`|([^`\r\n]+))$/i;
 const BOLEH_AI =
-  /^(?:\/rekap(?: (?:minggu|bulan))?|\/jadwal(?: (?:hari ini|besok|lusa|minggu ini|minggu depan))?|\/radar(?: cek)?|\/logbook(?: (?:draft|buat|kemarin))?|\/(?:brief|status|token|bantuan|cv)|\/setel(?: .+)?|\/(?:loker|magang|freelance|gambar) .+|(?:catat uang|catat logbook|tambah jadwal) .+)$/i;
+  /^(?:\/rekap(?: (?:minggu|bulan))?|\/jadwal(?: (?:hari ini|besok|lusa|minggu ini|minggu depan))?|\/radar(?: cek)?|\/cari .+|\/logbook(?: (?:draft|buat|kemarin))?|\/(?:brief|status|token|bantuan|cv)|\/setel(?: .+)?|\/(?:loker|magang|freelance|gambar) .+|(?:catat uang|catat logbook|tambah jadwal) .+)$/i;
 
 async function chatAtauPerintah(pesan: Masukan): Promise<Balasan> {
   const balas = await chat(pesan.teks, pesan.kutipan, Boolean(pesan.gambarBalasan));
@@ -114,7 +122,6 @@ async function perintahTeks(input: string): Promise<string | undefined> {
   const isi = sisa.join(" ");
   const arg = isi.toLowerCase();
   switch (perintah) {
-    case "/start":
     case "/bantuan":
       return HELP;
     case "/batal":
@@ -135,9 +142,14 @@ async function perintahTeks(input: string): Promise<string | undefined> {
       return perintahLogbook(arg);
     case "/setel":
       return perintahSetel(isi);
+    case "/cari":
+      return sambil("radar", "mencari informasi", () => cariInfo(isi));
     case "/radar":
-      if (arg === "cek") return sambil("radar", "mencari promo dan model gratis", putaranRadar);
-      return teratasRadar(10) ?? "Belum ada temuan Radar dalam 24 jam.";
+      if (arg === "cek") {
+        const ringkas = await sambil("radar", "mencari promo dan model gratis", putaranRadar);
+        return `${ringkas}\n\n${teratasRadar(10) ?? "Belum ada temuan bernilai dalam 24 jam."}\n\nRadar hanya memantau promo dan model AI. Untuk mencari topik lain: /cari <topik>.`;
+      }
+      return teratasRadar(10) ?? "Belum ada temuan Radar dalam 24 jam. Untuk mencari topik tertentu: /cari <topik>.";
     case "/loker":
     case "/freelance":
     case "/magang": {
@@ -191,7 +203,8 @@ export type Masukan = {
   gambarBalasan?: () => Promise<Uint8Array>;
   dokumenCV?: { jenis: "pdf" | "foto"; ukuran?: number; unduh: () => Promise<Uint8Array> };
 };
-export type Balasan = { teks: string; gambar?: Uint8Array; tombol?: Tombol[] };
+// papan = papan tombol menu (reply keyboard) yang mengganti papan sebelumnya.
+export type Balasan = { teks: string; gambar?: Uint8Array; tombol?: Tombol[]; papan?: string[][] };
 
 export async function handleText(text: string): Promise<string> {
   return (await handlePesan({ teks: text })).teks;
@@ -210,7 +223,9 @@ async function gambar(prompt: string, asal?: Uint8Array): Promise<Balasan> {
 
 async function proses(pesan: Masukan): Promise<Balasan> {
   try {
-    const teks = pesan.teks.trim();
+    const menu = pilihMenu(pesan.teks.trim());
+    if (menu && "papan" in menu) return menu;
+    const teks = menu?.perintah ?? pesan.teks.trim();
     if (pesan.dokumenCV) {
       const { jenis, ukuran, unduh } = pesan.dokumenCV;
       if ((ukuran ?? 0) > MAKS_CV) return { teks: CV_KEBESARAN };

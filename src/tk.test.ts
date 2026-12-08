@@ -25,8 +25,10 @@ const penanda = (nama: string) => join(akar, "data", "aksi", nama);
 test("perintah hanya diterima persis, dan ditolak kalau belum dipasang", async () => {
   assert.match(perintahTk("/restart tk") ?? "", /belum dipasang/);
   mkdirSync(hasilDir);
-  for (const salah of ["/restart", "/update", "/Update TK", "/update  tk", "/update tk sekarang", "/restart tk; reboot", "/update@bot tk"])
+  for (const salah of ["/restart", "/update", "/Update TK", "/update  tk", "/update tk sekarang", "/update tk bf", "/update tk be fe", "/restart tk; reboot", "/update@bot tk"])
     assert.match(perintahTk(salah) ?? "", /harus persis/, salah);
+  for (const benar of ["/update tk be", "/update tk fe"]) assert.match(perintahTk(benar) ?? "", /saja/, benar);
+  await jawabKonfirmasi("tidak");
   for (const bukan of ["update tk", "tolong /update tk", "restart web tk dong", "/rekap"]) assert.equal(perintahTk(bukan), undefined, bukan);
   assert.equal(await jawabKonfirmasi("ya"), undefined, "perintah yang salah tidak membuat konfirmasi");
 });
@@ -38,7 +40,7 @@ test("penanda baru dibuat sesudah ya, dan tidak bisa menumpuk", async () => {
   assert.equal(await jawabKonfirmasi("ya"), undefined);
 
   perintahTk("/restart tk");
-  assert.match((await jawabKonfirmasi("ya")) ?? "", /restart TK dijalankan/);
+  assert.match((await jawabKonfirmasi("ya")) ?? "", /Restart TK dijalankan/);
   assert.equal(statSync(penanda("restart-tk")).size, 0);
   assert.equal(existsSync(penanda("update-tk")), false);
   assert.match(perintahTk("/update tk") ?? "", /belum diambil/);
@@ -101,8 +103,8 @@ test("skrip update: urutan langkah, commit sebelum dan sesudah, tanpa keluaran p
     "backup-tkta8.sh ",
     "git be pull --ff-only",
     "git fe pull --ff-only",
-    "docker compose build",
-    "docker compose up -d",
+    "docker compose build app queue scheduler fe",
+    "docker compose up -d app queue scheduler fe",
     "docker compose exec -T app php artisan migrate --force",
     "curl https://api.tarbiyathulathfal8.cloud/api/v1/health",
     "curl https://tarbiyathulathfal8.cloud",
@@ -119,12 +121,31 @@ test("skrip berhenti di langkah pertama yang gagal", () => {
   assert.match(teksHasil("update", bacaHasil("update")!), /gagal di langkah: backup\.\nBE: aaaaaaa \(tetap\)/);
 
   const build = jalankan("update", { GAGAL: "compose build" });
-  assert.equal(build.perintah.at(-1), "docker compose build");
+  assert.equal(build.perintah.at(-1), "docker compose build app queue scheduler fe");
   assert.match(teksHasil("update", bacaHasil("update")!), /gagal di langkah: docker compose build\.\nBE: aaaaaaa → bbbbbbb[\s\S]*rollback/);
 
   const situs = jalankan("update", { KODE: "502" });
   assert.notEqual(situs.status, 0);
   assert.equal(bacaHasil("update")?.langkah, "cek api");
+});
+
+test("update be dan fe terpisah: sisi lain tidak di-pull, di-build, atau dicek", () => {
+  assert.deepEqual(jalankan("update-fe").perintah, [
+    "git fe pull --ff-only",
+    "docker compose build fe",
+    "docker compose up -d fe",
+    "curl https://tarbiyathulathfal8.cloud",
+  ]);
+  assert.equal(teksHasil("update-fe", bacaHasil("update-fe")!), "✅ Update TK (FE) berhasil.\nBE: aaaaaaa (tetap)\nFE: aaaaaaa → bbbbbbb");
+  assert.deepEqual(jalankan("update-be").perintah, [
+    "backup-tkta8.sh ",
+    "git be pull --ff-only",
+    "docker compose build app queue scheduler",
+    "docker compose up -d app queue scheduler",
+    "docker compose exec -T app php artisan migrate --force",
+    "curl https://api.tarbiyathulathfal8.cloud/api/v1/health",
+  ]);
+  assert.equal(bacaHasil("update-be")?.status, "berhasil");
 });
 
 test("skrip restart dan argumen asing", () => {
@@ -149,7 +170,7 @@ const hasil = (id: string, status: string, mulaiMs: number) =>
   writeFileSync(join(hasilDir, "update"), `id=${id}\nstatus=${status}\nmulai=${Math.floor(mulaiMs / 1000)}\nlangkah=migrate\nbe_sebelum=abc1234\nbe_sesudah=abc1234\n`);
 
 test("hasil dikirim sekali, dicoba lagi kalau gagal terkirim", async () => {
-  rmSync(join(hasilDir, "restart"));
+  for (const f of ["restart", "update-be", "update-fe"]) rmSync(join(hasilDir, f));
   const terkirim: string[] = [];
   let putus = true;
   setPengirim(async (teks) => {
@@ -159,7 +180,7 @@ test("hasil dikirim sekali, dicoba lagi kalau gagal terkirim", async () => {
   const now = Date.now();
   hasil("100-1", "jalan", now);
   await putar(now);
-  assert.match(perintahTk("/restart tk") ?? "", /update TK masih berjalan/);
+  assert.match(perintahTk("/restart tk") ?? "", /Update TK masih berjalan/);
 
   hasil("100-1", "berhasil", now);
   await putar(now);

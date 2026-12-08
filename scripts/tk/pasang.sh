@@ -12,7 +12,7 @@ HASIL=/var/lib/bot-pribadi-tk
 LIB=/usr/local/lib/bot-pribadi
 UNIT_DIR=/etc/systemd/system
 SUMBER=$(dirname "$(readlink -f "$0")")
-PANTAU=(bot-pribadi-tk@restart.path bot-pribadi-tk@update.path)
+PANTAU=(bot-pribadi-tk@restart.path bot-pribadi-tk@update.path bot-pribadi-tk@update-be.path bot-pribadi-tk@update-fe.path)
 
 [[ $EUID -eq 0 ]] || { echo "Jalankan dengan sudo." >&2; exit 1; }
 if systemctl list-units --no-legend --state=activating 'bot-pribadi-tk@*.service' | grep -q .; then
@@ -21,7 +21,7 @@ if systemctl list-units --no-legend --state=activating 'bot-pribadi-tk@*.service
 fi
 
 # /var/lib/keybot milik bot, jadi isinya disentuh sebagai bot, bukan root.
-buang_penanda() { runuser -u "$BOT" -- rm -f "$AKSI_DIR/restart-tk" "$AKSI_DIR/update-tk"; }
+buang_penanda() { runuser -u "$BOT" -- rm -f "$AKSI_DIR"/{restart,update,update-be,update-fe}-tk; }
 
 if [[ ${1:-} == lepas ]]; then
   systemctl disable --now "${PANTAU[@]}" || true

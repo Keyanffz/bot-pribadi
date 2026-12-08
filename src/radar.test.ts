@@ -22,6 +22,7 @@ test("feed berita: penerbit jadi sumber, item lama dibuang", () => {
 
 test("url berita", () => {
   assert.match(urlBerita("Google News", "promo Gemini", "id"), /q=promo%20Gemini%20when%3A1d&hl=id/);
+  assert.match(urlBerita("Google News", "promo", "id", 7), /when%3A7d/);
   assert.equal(urlBerita("Bing News", "a b", "en"), "https://www.bing.com/news/search?q=a+b&format=rss");
 });
 

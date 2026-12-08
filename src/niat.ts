@@ -34,7 +34,7 @@ export function perluKonteks(teks: string): boolean {
   return teks.length > 120 || RUJUK_OBROLAN.test(teks) || /[.!?]\s+\S|\n\s*\S/.test(teks)
     || /^(?:(?:kalau|kalo)\s+)?(?:yang|yg|opsi|pilihan|nomor)\s/i.test(teks)
     || /[,;]\s*(?:tolong|coba|terus|lalu|sekarang|cari(?:in|kan)?|bikin(?:in)?|buat(?:in|kan)?|catat)\b/i.test(teks)
-    || /\b(?:loker|lowongan|magang|internship|freelance|radar|cv)\b/i.test(teks);
+    || /\b(?:loker|lowongan|magang|internship|freelance|radar|cv|berita|cari(?:in|kan))\b/i.test(teks);
 }
 
 export const mintaCatatLogbook = (teks: string): boolean => LOG_AWALAN.test(teks);
