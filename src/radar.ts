@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { BatasTokenError, complete, completeJson } from "./ai.ts";
+import { NAMA_PEMILIK } from "./config.ts";
 import { daftarBagianBrief } from "./brief.ts";
 import { db, getKv, setKv } from "./db.ts";
 import { kirimPemilik } from "./kirim.ts";
@@ -395,8 +396,8 @@ export async function putaranRadar(): Promise<string> {
 const HARI_CARI = 7;
 const MAKS_CARI = 20;
 
-const SYSTEM_CARI = `Kamu membantu Key (mahasiswa di Indonesia) mencari berita, promo, atau informasi terbaru.
-Kerjakan permintaan Key HANYA dari hasil pencarian berita yang diberikan; jangan mengarang harga, tanggal, atau syarat. Kalau hasilnya tidak menjawab, bilang terus terang dan sarankan kata kunci lain.
+const SYSTEM_CARI = `Kamu membantu ${NAMA_PEMILIK} (mahasiswa di Indonesia) mencari berita, promo, atau informasi terbaru.
+Kerjakan permintaan ${NAMA_PEMILIK} HANYA dari hasil pencarian berita yang diberikan; jangan mengarang harga, tanggal, atau syarat. Kalau hasilnya tidak menjawab, bilang terus terang dan sarankan kata kunci lain.
 Rujuk tiap hasil dengan nomornya, mis. [3]. Jangan tulis link (bot menambahkan link untuk nomor yang kamu sebut).
 Utamakan yang paling baru dan paling relevan, maksimal 8 poin, tiap poin 1-2 kalimat: intinya apa, berlaku sampai kapan/syaratnya kalau disebut.
 Tandai yang mencurigakan (minta login/transfer, jual akun, situs tidak resmi).
@@ -430,7 +431,7 @@ export async function cariInfo(arg: string): Promise<string> {
   try {
     const jawaban = (await complete("radar", [
       { role: "system", content: SYSTEM_CARI },
-      { role: "user", content: `Permintaan Key: ${permintaan}\n\nHasil pencarian "${kueri}":\n\n${data}` },
+      { role: "user", content: `Permintaan ${NAMA_PEMILIK}: ${permintaan}\n\nHasil pencarian "${kueri}":\n\n${data}` },
     ], "mencari informasi")).trim();
     const disebut = [...new Set([...jawaban.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])))].filter((n) => items[n - 1]);
     const links = disebut.map((n) => `[${n}] ${items[n - 1]!.url}`).join("\n");

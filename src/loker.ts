@@ -3,6 +3,7 @@
 // Pantau otomatis: kueri di kv `loker_pantau` dicek tiap SELANG_MENIT, lowongan baru dikirim sebagai pesan sendiri
 // (terpisah dari Radar, tidak masuk brief maupun ringkasan malam Radar).
 import { BatasTokenError, complete } from "./ai.ts";
+import { NAMA_PEMILIK } from "./config.ts";
 import { db, getKv, setKv } from "./db.ts";
 import { kirimPemilik } from "./kirim.ts";
 import { grafikTren, type Peringkat } from "./loker-tren.ts";
@@ -118,8 +119,8 @@ export function susunDataAI(data: Loker[]): string {
     .join("\n\n");
 }
 
-const SYSTEM = `Kamu membantu Key (mahasiswa di Indonesia) membaca hasil pencarian lowongan kerja/magang.
-Kerjakan permintaan Key HANYA dari data lowongan yang diberikan; jangan mengarang perusahaan, gaji, atau syarat. Kalau datanya tidak memuat yang ditanya, bilang tidak disebutkan.
+const SYSTEM = `Kamu membantu ${NAMA_PEMILIK} (mahasiswa di Indonesia) membaca hasil pencarian lowongan kerja/magang.
+Kerjakan permintaan ${NAMA_PEMILIK} HANYA dari data lowongan yang diberikan; jangan mengarang perusahaan, gaji, atau syarat. Kalau datanya tidak memuat yang ditanya, bilang tidak disebutkan.
 Sebut lowongan dengan nomornya, mis. [3]. Jangan tulis link (bot menambahkan daftar link sendiri).
 Kalau permintaannya merangkum: tiap lowongan 1-2 kalimat (kerjanya apa, syarat utama, hal penting seperti unpaid/uang saku, remote, deadline dekat).
 Tandai yang mencurigakan (minta bayar biaya pendaftaran/pelatihan, minta transfer, gaji tidak masuk akal).
@@ -133,7 +134,7 @@ async function rangkum(kepala: string, kueri: string, data: Loker[], permintaan:
       "loker",
       [
         { role: "system", content: SYSTEM },
-        { role: "user", content: `Permintaan Key: ${permintaan}\n\nHasil pencarian "${kueri}":\n\n${susunDataAI(data)}` },
+        { role: "user", content: `Permintaan ${NAMA_PEMILIK}: ${permintaan}\n\nHasil pencarian "${kueri}":\n\n${susunDataAI(data)}` },
       ],
       "membaca lowongan",
     );

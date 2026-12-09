@@ -40,6 +40,11 @@ export const config = {
 
 export const MODUL = Object.keys(BATAS_TOKEN_BAWAAN);
 
+// Bot untuk orang lain = instance kedua dari kode ini dengan env sendiri: nama di prompt dan sapaan,
+// dan FITUR_SERVER=0 menyembunyikan /server serta aksi TK (VPS dan TK milik Key).
+export const NAMA_PEMILIK = process.env.NAMA_PEMILIK || "Key";
+export const FITUR_SERVER = process.env.FITUR_SERVER !== "0";
+
 // setel.ts memasang pengait ini supaya pengaturan dari chat (/setel) menimpa .env. Lewat pengait,
 // bukan import, karena setel.ts butuh db.ts yang butuh config.ts.
 let timpa: (nama: string) => string | undefined = () => undefined;

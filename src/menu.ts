@@ -1,3 +1,4 @@
+import { FITUR_SERVER, NAMA_PEMILIK } from "./config.ts";
 import type { Tombol } from "./kirim.ts";
 import { jamWIB, labelTanggal, menitWIB, tanggalWIB } from "./waktu.ts";
 
@@ -72,12 +73,16 @@ const MENU: { label: string; aksi: Aksi[] }[] = [
     label: "⚙️ Bot",
     aksi: [
       { label: "Status bot", perintah: "/status" },
-      { label: "Server", perintah: "/server" },
       { label: "Token", perintah: "/token" },
-      { label: "Restart TK", perintah: "/restart tk" },
-      { label: "Update TK (BE+FE)", perintah: "/update tk" },
-      { label: "Update TK BE", perintah: "/update tk be" },
-      { label: "Update TK FE", perintah: "/update tk fe" },
+      ...(FITUR_SERVER
+        ? [
+            { label: "Server", perintah: "/server" },
+            { label: "Restart TK", perintah: "/restart tk" },
+            { label: "Update TK (BE+FE)", perintah: "/update tk" },
+            { label: "Update TK BE", perintah: "/update tk be" },
+            { label: "Update TK FE", perintah: "/update tk fe" },
+          ]
+        : []),
       { label: "❓ Bantuan", perintah: "/bantuan" },
     ],
   },
@@ -99,11 +104,11 @@ const TIPS = [
 export function sapaan(now = Date.now()): string {
   const jam = Math.floor(menitWIB(now) / 60);
   const [ikon, salam] =
-    jam < 4 ? ["🌙", "Masih melek, Key?"]
-    : jam < 11 ? ["🌤", "Selamat pagi, Key!"]
-    : jam < 15 ? ["☀️", "Selamat siang, Key!"]
-    : jam < 18 ? ["🌇", "Selamat sore, Key!"]
-    : ["🌙", "Selamat malam, Key!"];
+    jam < 4 ? ["🌙", `Masih melek, ${NAMA_PEMILIK}?`]
+    : jam < 11 ? ["🌤", `Selamat pagi, ${NAMA_PEMILIK}!`]
+    : jam < 15 ? ["☀️", `Selamat siang, ${NAMA_PEMILIK}!`]
+    : jam < 18 ? ["🌇", `Selamat sore, ${NAMA_PEMILIK}!`]
+    : ["🌙", `Selamat malam, ${NAMA_PEMILIK}!`];
   const tip = TIPS[Math.floor(now / 60_000) % TIPS.length];
   return `${ikon} ${salam}\n${labelTanggal(tanggalWIB(now))} · ${jamWIB(now)} WIB\n\nMau ngapain? Pilih di bawah, atau ketik aja.\n\n💡 ${tip}`;
 }

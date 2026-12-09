@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { config } from "./config.ts";
+import { config, FITUR_SERVER } from "./config.ts";
 import { kirimPemilik } from "./kirim.ts";
 import { daftarKonfirmasi, tunggu } from "./konfirmasi.ts";
 import { daftarTugas } from "./penjadwal.ts";
@@ -94,7 +94,7 @@ const PERINTAH: Record<string, Aksi> = { "/restart tk": "restart", "/update tk":
 
 // Dicocokkan dengan teks utuh, supaya variasi apa pun tidak jatuh ke AI atau tebakan niat.
 export function perintahTk(teks: string): string | undefined {
-  if (!/^\/(restart|update)/i.test(teks)) return undefined;
+  if (!FITUR_SERVER || !/^\/(restart|update)/i.test(teks)) return undefined;
   const aksi = PERINTAH[teks];
   if (!aksi) return "Perintahnya harus persis: /restart tk, /update tk (BE dan FE), /update tk be, atau /update tk fe.";
   const halang = halangan();
@@ -117,7 +117,7 @@ daftarKonfirmasi("tk", {
 });
 
 // Penjadwal menyimpan periode terakhir di database, jadi tiap hasil terkirim sekali walau bot restart.
-for (const aksi of AKSI) {
+for (const aksi of FITUR_SERVER ? AKSI : []) {
   let siap: Hasil | undefined;
   daftarTugas({
     nama: `tk-hasil-${aksi}`,

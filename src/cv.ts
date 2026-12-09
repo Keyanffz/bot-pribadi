@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BatasTokenError, completeJson, dataUrlGambar } from "./ai.ts";
+import { NAMA_PEMILIK } from "./config.ts";
 import { lowonganUntukCV } from "./loker.ts";
 import { MAKS_CV } from "./niat.ts";
 
@@ -53,7 +54,7 @@ export async function reviewCV(data: Uint8Array[], jenis: "pdf" | "foto", catata
     hasil = await completeJson("loker", [
       { role: "system", content: SYSTEM },
       { role: "user", content: [
-        { type: "text", text: catatan ? `Catatan Key: ${catatan.slice(0, 500)}` : "Review CV ini dan tentukan satu peran yang cocok." },
+        { type: "text", text: catatan ? `Catatan ${NAMA_PEMILIK}: ${catatan.slice(0, 500)}` : "Review CV ini dan tentukan satu peran yang cocok." },
         ...halaman.map((foto) => ({ type: "image_url" as const, image_url: { url: dataUrlGambar(foto) } })),
       ] },
     ], "mereview CV") as typeof hasil;

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { layarUtama, pakaiIsian, pilihTombol, sapaan } from "./menu.ts";
+
+process.env.TELEGRAM_TOKEN ??= "uji";
+process.env.TELEGRAM_OWNER_CHAT_ID ??= "1";
+delete process.env.NAMA_PEMILIK;
+delete process.env.FITUR_SERVER;
+const { layarUtama, pakaiIsian, pilihTombol, sapaan } = await import("./menu.ts");
 
 const cari = (label: string) => {
   const utama = layarUtama().tombol.flat();
@@ -42,4 +48,19 @@ test("sapaan /start mengikuti jam WIB", () => {
   assert.match(sapaan(Date.parse("2026-12-08T00:30:00Z")), /^🌤 Selamat pagi, Key!\nSelasa 8 Des · 07.30 WIB\n/);
   assert.match(sapaan(Date.parse("2026-12-08T13:00:00Z")), /Selamat malam/);
   assert.match(sapaan(Date.parse("2026-12-07T19:00:00Z")), /Masih melek/);
+});
+
+// Nilai config dibaca sekali saat modul dimuat, jadi instance teman diuji di proses terpisah.
+test("instance teman: nama sendiri, tombol server dan TK tidak ada", () => {
+  const skrip = `const { pilihTombol, sapaan } = await import(${JSON.stringify(new URL("./menu.ts", import.meta.url).href)});
+const p = pilihTombol("m:7");
+console.log(JSON.stringify({ tombol: p.layar.tombol.flat().map((t) => t.teks), sapaan: sapaan(Date.parse("2026-12-08T00:30:00Z")) }));`;
+  const hasil = spawnSync(process.execPath, ["--input-type=module", "-e", skrip], {
+    env: { ...process.env, FITUR_SERVER: "0", NAMA_PEMILIK: "Budi" },
+    encoding: "utf8",
+  });
+  assert.equal(hasil.status, 0, hasil.stderr);
+  const { tombol, sapaan: salam } = JSON.parse(hasil.stdout) as { tombol: string[]; sapaan: string };
+  assert.deepEqual(tombol, ["Status bot", "Token", "❓ Bantuan", "⬅️ Kembali"]);
+  assert.match(salam, /^🌤 Selamat pagi, Budi!/);
 });

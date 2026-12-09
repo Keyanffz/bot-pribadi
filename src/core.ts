@@ -2,6 +2,7 @@ import { perintahAbsen } from "./absen.ts";
 import { BatasTokenError, buatGambar, transkrip } from "./ai.ts";
 import { buatBrief } from "./brief.ts";
 import { chat, simpanRiwayat } from "./chat.ts";
+import { FITUR_SERVER } from "./config.ts";
 import { CV_KEBESARAN, PANDUAN_CV, reviewCV } from "./cv.ts";
 import { db } from "./db.ts";
 import { bacaJadwal, tambahJadwal } from "./jadwal.ts";
@@ -19,6 +20,13 @@ import { perintahTk } from "./tk.ts";
 import { teksToken } from "./token.ts";
 import { teksServer } from "./vps.ts";
 import { tanggalWIB } from "./waktu.ts";
+
+const HELP_SERVER = `• /server — kondisi VPS: uptime, RAM, disk, trafik, situs hidup/mati
+• /restart tk — restart container web TK (pakai konfirmasi)
+• /update tk — update BE dan FE web TK (pakai konfirmasi)
+• /update tk be — BE saja: backup, tarik kode, build, migrate
+• /update tk fe — FE saja: tarik kode dan build
+`;
 
 const HELP = `Ketik biasa saja. Boleh kasih konteks dulu, lalu bilang apa yang kamu mau, misalnya "aku masih kuliah, coba cariin freelance frontend di Semarang yang bisa remote".
 
@@ -72,12 +80,7 @@ const HELP = `Ketik biasa saja. Boleh kasih konteks dulu, lalu bilang apa yang k
 
 ⚙️ Bot
 • /status — keadaan tiap modul
-• /server — kondisi VPS: uptime, RAM, disk, trafik, situs hidup/mati
-• /restart tk — restart container web TK (pakai konfirmasi)
-• /update tk — update BE dan FE web TK (pakai konfirmasi)
-• /update tk be — BE saja: backup, tarik kode, build, migrate
-• /update tk fe — FE saja: tarik kode dan build
-• /token — pemakaian token
+${FITUR_SERVER ? HELP_SERVER : ""}• /token — pemakaian token
 • /setel — ubah pengaturan (combo per modul, batas token, kueri radar, gaya jawaban), atau bilang biasa: "radar pakai combo gemini"
 
 Pesan lain dijawab AI. /start untuk menu pilihan, /bantuan untuk lihat ini lagi.`;
@@ -133,7 +136,7 @@ async function perintahTeks(input: string): Promise<string | undefined> {
     case "/token":
       return teksToken();
     case "/server":
-      return teksServer();
+      return FITUR_SERVER ? teksServer() : undefined;
     case "/jadwal":
       return (await sambil("jadwal", "membaca kalender", () => bacaJadwal(arg || "hari ini", true))) ?? "";
     case "/brief":

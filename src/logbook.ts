@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { completeJson, complete } from "./ai.ts";
-import { config } from "./config.ts";
+import { config, NAMA_PEMILIK } from "./config.ts";
 import { db, getKv, setKv } from "./db.ts";
 import { google, googleSiap } from "./google.ts";
 import type { Jejak } from "./jejak-kumpul.ts";
@@ -62,7 +62,7 @@ function bacaJejak(tanggal: string): JejakDenganSumber | undefined {
 export function ringkasLogbook(tanggal: string): string {
   const catatan = teksCatatan(tanggal);
   const status = bacaDraft(tanggal)?.status;
-  const tahap = status === "ditulis" ? "sudah ditulis ke Google Sheet" : status === "draft" ? "draft sudah disusun, menunggu Key balas oke" : "belum ditulis ke Sheet";
+  const tahap = status === "ditulis" ? "sudah ditulis ke Google Sheet" : status === "draft" ? `draft sudah disusun, menunggu ${NAMA_PEMILIK} balas oke` : "belum ditulis ke Sheet";
   return [
     `Logbook hari ini: ${catatan.length} catatan, ${q.foto.all(tanggal).length} foto; ${tahap}.`,
     ...catatan.map((c) => `- ${c}`),
