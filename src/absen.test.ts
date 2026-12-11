@@ -112,7 +112,7 @@ test("cek berkala: satu pemberitahuan per sesi dibuka, pengingat sekali, galat t
 
   tiruSiadin([item({ id_master: 5 })]);
   await cekSesi(wib("08:20"));
-  await cekSesi(wib("08:22"));
+  await cekSesi(wib("08:20"));
   assert.equal(pesan.length, 2);
   assert.match(pesan[1]?.teks ?? "", /Absen Pemrograman Web sudah dibuka/);
   assert.deepEqual(pesan[1]?.tombol?.map((t) => t.data), ["absen:online:5"]);
@@ -126,38 +126,50 @@ test("cek berkala: satu pemberitahuan per sesi dibuka, pengingat sekali, galat t
   assert.equal(siap(), true);
 });
 
-test("absen otomatis: 5 menit sebelum selesai, sekali per sesi, bisa dimatikan", async () => {
+test("absen otomatis: 1 menit setelah dibuka, sekali per sesi, bisa dimatikan", async (t) => {
   const { perintahAbsen } = await import("./absen.ts");
   const pesan: { teks: string; tombol?: { data: string }[] }[] = [];
   setPengirim(async (teks, tombol) => void pesan.push({ teks, tombol }));
   const wib = (jam: string) => Date.parse(`2026-12-09T${jam}:00+07:00`);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const tunggu = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
 
-  // Jadwal selesai 09.40: pukul 09.30 masih lama, 09.36 sudah masuk 5 menit terakhir.
+  // Timer: absen terlihat dibuka 09.30, belum ditekan, 1 menit kemudian bot absen sendiri.
   let s = tiruSiadin([item({ id_master: 9 })]);
   await cekSesi(wib("09:30"));
   assert.equal(s.posts().length, 0);
-  assert.match(pesan.at(-1)?.teks ?? "", /sudah dibuka.*absen otomatis 5 menit sebelum selesai/s);
-  await cekSesi(wib("09:36"));
-  await cekSesi(wib("09:38"));
+  assert.match(pesan.at(-1)?.teks ?? "", /sudah dibuka.*Kalau 1 menit belum kamu tekan, bot absen otomatis/s);
+  t.mock.timers.tick(60_000);
+  await tunggu();
+  await cekSesi(wib("09:32"));
   assert.deepEqual(s.posts().map((p) => p.body), [{ comment: "", id_master: 9, kdds: "H11" }], "satu POST saja");
-  assert.match(pesan.at(-1)?.teks ?? "", /^🤖 Absen otomatis \(sisa 4 menit\): ✅ Absen Pemrograman Web tercatat/);
+  assert.match(pesan.at(-1)?.teks ?? "", /^🤖 Absen otomatis: ✅ Absen Pemrograman Web tercatat/);
   assert.equal(pesan.at(-1)?.tombol, undefined);
 
-  // Sudah ditekan pemilik: tidak ada POST otomatis.
-  s = tiruSiadin([item({ id_master: 10, is_attend: 1 })]);
-  await cekSesi(wib("09:36"));
-  assert.equal(s.posts().length, 0);
+  // Ditekan sendiri sebelum 1 menit: timer tidak menembak POST kedua.
+  s = tiruSiadin([item({ id_master: 13 })]);
+  await cekSesi(wib("09:30"));
+  await tombolAbsen("absen:online:13");
+  t.mock.timers.tick(60_000);
+  await tunggu();
+  assert.equal(s.posts().length, 1);
+
+  // Cadangan polling (timer hilang karena bot restart): polling berikutnya yang absen.
+  s = tiruSiadin([item({ id_master: 14 })]);
+  await cekSesi(wib("10:00"));
+  t.mock.timers.reset();
+  await cekSesi(wib("10:02"));
+  assert.equal(s.posts().length, 1);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
 
   // Saklar mati: bot hanya memberi tahu, tidak absen sendiri.
   assert.match((await perintahAbsen("/absen otomatis mati"))?.teks ?? "", /MATI/);
   s = tiruSiadin([item({ id_master: 11 })]);
   await cekSesi(wib("09:37"));
+  t.mock.timers.tick(60_000);
+  await tunggu();
+  await cekSesi(wib("09:39"));
   assert.equal(s.posts().length, 0);
   assert.doesNotMatch(pesan.at(-1)?.teks ?? "", /otomatis/);
   assert.match((await perintahAbsen("/absen otomatis hidup"))?.teks ?? "", /HIDUP/);
-
-  // Tanpa jam selesai tidak ada patokan, jadi tidak absen otomatis.
-  s = tiruSiadin([item({ id_master: 12, jam_selesai: null })]);
-  await cekSesi(wib("09:37"));
-  assert.equal(s.posts().length, 0);
 });

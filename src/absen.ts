@@ -16,8 +16,8 @@ const BUKA_MENIT = 7 * 60;
 const TUTUP_MENIT = 19 * 60;
 const SELANG_MENIT = 2;
 const INGAT_MENIT = 15;
-// Absen otomatis jalan kalau sisa waktu kuliah segini dan pemilik belum menekan tombol. ponytail: nilai tetap, jadikan env kalau perlu diatur.
-const OTOMATIS_MENIT = 5;
+// Absen otomatis jalan segini menit setelah bot melihat absen dibuka, kalau pemilik belum menekan tombol. ponytail: nilai tetap, jadikan env kalau perlu diatur.
+const OTOMATIS_MENIT = 1;
 const BLOKIR_MS = 6 * 3600_000;
 const GALAT_MS = 3 * 3600_000;
 
@@ -170,6 +170,8 @@ export async function absen(jenis: Jenis, id: string): Promise<string> {
 export async function tombolAbsen(data: string): Promise<string | undefined> {
   const m = /^absen:(online|matr|sa):([\w.-]{1,40})$/.exec(data);
   if (!m) return undefined;
+  // Ditekan sendiri: timer absen otomatis untuk sesi ini tidak perlu jalan lagi.
+  tandaiOto.run(tanggalWIB(Date.now()), m[1] ?? "", m[2] ?? "");
   return absen(m[1] as Jenis, m[2] ?? "").catch((err: unknown) => {
     console.error("absen:", err);
     return `Absen gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`;
@@ -185,12 +187,23 @@ const tandaiOto = db.prepare("UPDATE absen_riwayat SET oto = 1 WHERE tanggal = ?
 
 const otomatisAktif = () => getKv("absen:otomatis") !== "0";
 const teksOtomatis = () =>
-  `🤖 Absen otomatis: ${otomatisAktif() ? "HIDUP" : "MATI"}. ${OTOMATIS_MENIT} menit sebelum jam selesai, kalau absen sudah dibuka dan belum kamu tekan, bot absen sendiri.\nUbah: /absen otomatis mati | hidup`;
+  `🤖 Absen otomatis: ${otomatisAktif() ? "HIDUP" : "MATI"}. Kalau absen sudah dibuka dan ${OTOMATIS_MENIT} menit belum kamu tekan, bot absen sendiri.\nUbah: /absen otomatis mati | hidup`;
 
 async function laporGalat(err: unknown, now: number): Promise<void> {
   if (now - Number(getKv("absen:galat") ?? 0) < GALAT_MS) return;
   setKv("absen:galat", String(now));
   await kirimPemilik(`⚠️ Cek absen SiAdin gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`).catch(() => {});
+}
+
+type Kunci = readonly [string, Jenis, string];
+
+// Satu percobaan per sesi; kalau gagal, pesannya membawa tombol supaya pemilik bisa menekan sendiri.
+async function otomatis(s: Sesi, kunci: Kunci): Promise<void> {
+  const b = baca.get(...kunci) as { oto: number } | undefined;
+  if (!b || b.oto || !otomatisAktif()) return;
+  tandaiOto.run(...kunci);
+  const hasil = await absen(s.jenis, s.id).catch((err: unknown) => `Absen gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`);
+  await kirimPemilik(`🤖 Absen otomatis: ${hasil}`, hasil.startsWith("✅") ? undefined : [tombolSesi(s)]).catch((err: unknown) => console.error(err));
 }
 
 export async function cekSesi(now = Date.now()): Promise<void> {
@@ -206,27 +219,24 @@ export async function cekSesi(now = Date.now()): Promise<void> {
   const tgl = tanggalWIB(now);
   const kini = menitWIB(now);
   for (const s of sesi) {
-    const kunci = [tgl, s.jenis, s.id] as const;
+    const kunci: Kunci = [tgl, s.jenis, s.id];
     tambah.run(...kunci, s.matkul, s.mulai ?? null);
     const b = baca.get(...kunci) as { dibuka_menit: number | null; tahu: number; ingat: number; oto: number } | undefined;
     if (!b) continue;
     if ((s.dibuka || s.hadir) && b.dibuka_menit === null) tandaiBuka.run(kini, ...kunci);
     if (s.dibuka && !b.tahu) {
       await kirimPemilik(
-        `🟢 Absen ${s.matkul} sudah dibuka! Kehadiran ${s.persen}%.${otomatisAktif() ? `\nKalau belum kamu tekan, bot absen otomatis ${OTOMATIS_MENIT} menit sebelum selesai.` : ""}`,
+        `🟢 Absen ${s.matkul} sudah dibuka! Kehadiran ${s.persen}%.${otomatisAktif() ? `\nKalau ${OTOMATIS_MENIT} menit belum kamu tekan, bot absen otomatis.` : ""}`,
         [tombolSesi(s)],
       );
       tandaiTahu.run(...kunci);
+      // Polling tiap 2 menit terlalu jarang untuk tenggat 1 menit, jadi pakai timer; polling berikutnya jadi cadangan kalau bot restart.
+      setTimeout(() => void otomatis(s, kunci).catch((err: unknown) => console.error("absen:", err)), OTOMATIS_MENIT * 60_000).unref();
     } else if (!s.dibuka && !s.hadir && !b.ingat && s.mulai !== undefined && kini >= s.mulai + INGAT_MENIT && kini < (s.selesai ?? s.mulai + 24 * 60)) {
       await kirimPemilik(`⏳ ${s.matkul} sudah mulai ${kini - s.mulai} menit, tapi absen belum dibuka dosen.`);
       tandaiIngat.run(...kunci);
     }
-    if (s.dibuka && !b.oto && otomatisAktif() && s.selesai !== undefined && kini >= s.selesai - OTOMATIS_MENIT && kini < s.selesai) {
-      // Satu percobaan per sesi; kalau gagal, pesannya membawa tombol supaya pemilik bisa menekan sendiri.
-      tandaiOto.run(...kunci);
-      const hasil = await absen(s.jenis, s.id).catch((err: unknown) => `Absen gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`);
-      await kirimPemilik(`🤖 Absen otomatis (sisa ${s.selesai - kini} menit): ${hasil}`, hasil.startsWith("✅") ? undefined : [tombolSesi(s)]).catch((err: unknown) => console.error(err));
-    }
+    if (s.dibuka && !b.oto && b.dibuka_menit !== null && kini >= b.dibuka_menit + OTOMATIS_MENIT) await otomatis(s, kunci);
   }
 }
 
